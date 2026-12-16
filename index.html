@@ -41,6 +41,7 @@ body{display:flex;flex-direction:column}
 .lsn.lock{opacity:.5}.lsn.cur{border-color:var(--acc)}
 .lead{color:var(--txt)}.note{font-size:12px;color:var(--mut);border-left:3px solid var(--line);padding-left:8px}
 #lessonBody p{color:#c9d2e2}#lessonBody b{color:var(--txt)}
+.meter{height:8px;background:#222a38;border-radius:4px;overflow:hidden;margin:6px 0}.meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .08s}
 .dots{display:flex;gap:8px;margin:8px 0;min-height:18px}.dots i{width:18px;height:18px;border-radius:50%;background:#222a38;transition:background .05s}.dots i.on{background:var(--acc,#4cc2ff)}.dots i.acc{background:var(--warn,#ffb454)}
 .meter{display:flex;gap:4px;margin:6px 0 10px}.meter i{flex:1;height:8px;border-radius:3px;background:#222a38}.meter i.ok{background:var(--ok)}.meter i.bad{background:var(--bad)}
 .opts{display:grid;gap:6px;margin:10px 0}.opts button{text-align:left;padding:10px 12px}
@@ -1428,6 +1429,244 @@ class Engine{
   stopAll(){this.stopMetronome();this.stopBacking();}
 }
 return {TUNING,midiFreq,pluck,detectPitch,shapeMidis,clickEvents,PROGRESSIONS,progById,progressionChords,backingEvents,loopSeconds,Engine};
+});
+
+</script>
+<script>
+/* Fretmaster · escucha (UMD). Valida con el micrófono si se toca la nota o el acorde esperado.
+   Parte pura (FFT, comprobación de notas/acordes, Matcher): probada en Node con señal sintética.
+   Clase Listener: captura el micrófono (AudioWorklet), probada en Chrome con micrófono simulado.
+   Límite honesto: el análisis polifónico es por energía en las frecuencias esperadas; no es una transcripción. */
+(function(root,factory){
+  if(typeof module==='object'&&module.exports)module.exports=factory();
+  else root.FMListen=factory();
+})(typeof self!=='undefined'?self:this,function(){
+'use strict';
+const midiFreq=m=>440*Math.pow(2,(m-69)/12);
+const freqMidi=f=>69+12*Math.log2(f/440);
+const centsBetween=(f,g)=>1200*Math.log2(f/g);
+
+/* ---------- FFT radix-2 ---------- */
+const _tw={};
+function twiddles(n){
+  if(_tw[n])return _tw[n];
+  const c=new Float64Array(n/2),s=new Float64Array(n/2);
+  for(let i=0;i<n/2;i++){c[i]=Math.cos(2*Math.PI*i/n);s[i]=-Math.sin(2*Math.PI*i/n);}
+  return _tw[n]={c,s};
+}
+function fft(re,im){
+  const n=re.length,{c,s}=twiddles(n);
+  for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t;}}
+  for(let len=2;len<=n;len<<=1){
+    const h=len>>1,st=n/len;
+    for(let i=0;i<n;i+=len)for(let k=0;k<h;k++){
+      const wr=c[k*st],wi=s[k*st],a=i+k,b=a+h;
+      const xr=re[b]*wr-im[b]*wi,xi=re[b]*wi+im[b]*wr;
+      re[b]=re[a]-xr;im[b]=im[a]-xi;re[a]+=xr;im[a]+=xi;
+    }
+  }
+}
+/* Espectro de magnitud de las últimas N muestras (ventana de Hann; si hay menos, se rellena con ceros). */
+function spectrum(x,sr,N){
+  const re=new Float64Array(N),im=new Float64Array(N);
+  const L=Math.min(N,x.length),off=x.length-L;
+  for(let i=0;i<L;i++)re[i]=x[off+i]*(0.5-0.5*Math.cos(2*Math.PI*i/Math.max(1,L-1)));
+  fft(re,im);
+  const mag=new Float64Array(N/2);
+  for(let k=0;k<N/2;k++)mag[k]=Math.hypot(re[k],im[k])/L;
+  return {mag,df:sr/N,N,sr};
+}
+/* máximo de magnitud cerca de f (±tol centésimas) con interpolación parabólica en log */
+function peakNear(sp,f,tol){
+  const {mag,df}=sp,fl=f*Math.pow(2,-tol/1200),fh=f*Math.pow(2,tol/1200);
+  let k0=Math.max(1,Math.floor(fl/df)),k1=Math.min(mag.length-2,Math.ceil(fh/df));
+  if(k1<k0){return {amp:0,f:f};}
+  let bk=k0;for(let k=k0;k<=k1;k++)if(mag[k]>mag[bk])bk=k;
+  let fr=bk*df;
+  if(bk>1&&bk<mag.length-2){
+    const a=Math.log(mag[bk-1]+1e-30),b=Math.log(mag[bk]+1e-30),c=Math.log(mag[bk+1]+1e-30),d=a-2*b+c;
+    if(d<0)fr=(bk+0.5*(a-c)/d)*df;
+  }
+  return {amp:mag[bk],f:fr,edge:bk===k0||bk===k1};
+}
+function noiseFloor(sp){
+  const {mag,df}=sp,a=Math.floor(70/df),b=Math.min(mag.length-1,Math.ceil(3000/df)),v=[];
+  for(let k=a;k<=b;k++)v.push(mag[k]);
+  v.sort((p,q)=>p-q);
+  return v[Math.floor(v.length/2)]||0;
+}
+/* Energía de una nota: armónicos 1–4 (amplitud combinada) y su desviación en centésimas. */
+function noteStrength(sp,midi,floor){
+  const f0=midiFreq(midi),peaks=[],edges=[];let s2=0,cs=0,cw=0;
+  for(let h=1;h<=4;h++){
+    const f=f0*h;if(f>=sp.sr/2*0.9)break;
+    const p=peakNear(sp,f,60);peaks.push(p.amp);edges.push(p.edge);s2+=p.amp*p.amp;
+    if(p.amp>floor*6&&!p.edge){const w=p.amp;cs+=w*centsBetween(p.f,f);cw+=w;}
+  }
+  return {amp:Math.sqrt(s2),h1:peaks[0]||0,h2:peaks[1]||0,h3:peaks[2]||0,e1:edges[0]!==false,e2:edges[1]!==false,e3:edges[2]!==false,cents:cw?cs/cw:null};
+}
+const db=v=>20*Math.log10(Math.max(v,1e-30));
+
+/* ---------- comprobación de notas / acorde ---------- */
+/* expected: lista de MIDI que deben sonar. Devuelve qué notas suenan, cuáles faltan y cuáles sobran. */
+function chooseN(expected){const lo=Math.min(...expected);return lo<52?16384:8192;}
+function checkChord(x,sr,expected,o){
+  o=Object.assign({dynRange:45,minSnrDb:14,tolCents:45,extraDb:14,N:0,extraLo:36,extraHi:88,weakBass:false},o||{});
+  if(!expected.length)return {ok:false,reason:'nada que comprobar',present:[],missing:[],extras:[],cents:[]};
+  const N=o.N||chooseN(expected),sp=spectrum(x,sr,N),floor=Math.max(noiseFloor(sp),1e-9);
+  let maxPk=0;for(let k=1;k<sp.mag.length;k++)if(sp.mag[k]>maxPk)maxPk=sp.mag[k];
+  const snrAmp=Math.pow(10,o.minSnrDb/20),str=expected.map(m=>noteStrength(sp,m,floor));
+  const maxAmp=Math.max(...str.map(s=>s.amp)),maxH1=Math.max(...str.map(s=>s.h1));
+  const silent=maxPk<1e-5;
+  // presente = pico propio en la fundamental; en graves (< Mi3) basta con 2.º y 3.er armónico (los micrófonos de móvil atenúan la fundamental)
+  const present=str.map((s,i)=>{
+    if(silent)return false;
+    if(!s.e1&&s.h1>=floor*snrAmp&&db(s.h1)>=db(maxH1)-o.dynRange)return true;
+    if(o.weakBass&&expected[i]<52&&!s.e2&&!s.e3&&s.h2>=floor*snrAmp&&s.h3>=floor*snrAmp*0.5&&db(s.amp)>=db(maxAmp)-o.dynRange)return true;
+    return false;
+  });
+  const missing=expected.filter((m,i)=>!present[i]);
+  const cents=str.map((s,i)=>present[i]?s.cents:null);
+  // notas ajenas: fundamental y 2.º armónico presentes, y no explicadas como armónico de una nota esperada
+  const extras=[];
+  if(!silent)for(let n=o.extraLo;n<=Math.min(o.extraHi,Math.max(...expected)+14);n++){
+    if(expected.includes(n))continue;
+    const f=midiFreq(n);
+    let explained=false;   // tolerancia creciente con el armónico: la inarmonicidad estira los parciales altos
+    for(const e of expected){const fe=midiFreq(e);for(let h=2;h<=10&&!explained;h++)if(Math.abs(centsBetween(f,h*fe))<40+5*h)explained=true;}
+    if(explained)continue;
+    const p1=peakNear(sp,f,35),p2=peakNear(sp,f*2,35),hasH3=f*3<sp.sr/2*0.9,p3=hasH3?peakNear(sp,f*3,35):null;
+    // la nota ajena debe tener picos propios en el 2.º y 3.er armónico (la fundamental grave de una vecina de semitono se confunde con la falda de la esperada)
+    const rss=Math.sqrt(p1.amp*p1.amp+p2.amp*p2.amp+(p3?p3.amp*p3.amp:0));
+    if(!p2.edge&&(!p3||!p3.edge)&&p1.amp>=floor*snrAmp&&db(p1.amp)>=db(maxAmp)-32&&p2.amp>=floor*snrAmp*0.5&&(!p3||p3.amp>=floor*snrAmp*0.3)&&db(rss)>=db(maxAmp)-o.extraDb){
+      extras.push(n);
+    }
+  }
+  // varias notas ajenas contiguas suelen ser una sola: se conserva la más fuerte por vecindad de 1 semitono
+  const clean=[];
+  for(const n of extras){const prev=clean[clean.length-1];if(prev!==undefined&&n-prev===1){continue;}clean.push(n);}
+  const mono=expected.length===1,c0=cents[0];
+  const outOfTune=mono&&c0!==null&&Math.abs(c0)>o.tolCents;
+  const ok=!silent&&missing.length===0&&clean.length===0&&!outOfTune;
+  return {ok,present:expected.filter((m,i)=>present[i]),missing,extras:clean,cents,outOfTune,silent,
+    snrDb:db(maxAmp)-db(floor),reason:silent?'silencio':missing.length?'faltan notas':clean.length?'suenan notas ajenas':outOfTune?'desafinada':'correcto'};
+}
+
+/* ---------- altura de una nota suelta (McLeod / NSDF) ---------- */
+function detectF0(x,sr,fmin,fmax){
+  const W=Math.min(x.length,4096),off=x.length-W,lo=Math.max(2,Math.floor(sr/fmax)),hi=Math.min(W-2,Math.ceil(sr/fmin));
+  let e=0;for(let i=0;i<W;i++)e+=x[off+i]*x[off+i];
+  if(e/W<1e-8)return null;
+  const nsdf=new Float64Array(hi+2);
+  for(let t=lo-1;t<=hi+1;t++){let r=0,m=0;for(let i=0;i<W-t;i++){const a=x[off+i],b=x[off+i+t];r+=a*b;m+=a*a+b*b;}nsdf[t]=m?2*r/m:0;}
+  // máximos locales claros tras pasar por debajo de 0
+  const cand=[];let neg=false;
+  for(let t=lo;t<=hi;t++){
+    if(nsdf[t]<0)neg=true;
+    if(neg&&nsdf[t]>0.3&&nsdf[t]>=nsdf[t-1]&&nsdf[t]>nsdf[t+1])cand.push(t);
+  }
+  if(!cand.length)return null;
+  const best=Math.max(...cand.map(t=>nsdf[t])),pick=cand.find(t=>nsdf[t]>=0.9*best);
+  const a=nsdf[pick-1],b=nsdf[pick],c=nsdf[pick+1],d=a-2*b+c,sh=d?0.5*(a-c)/d:0;
+  return {f:sr/(pick+sh),clarity:b};
+}
+const NAMES=['Do','Do#','Re','Re#','Mi','Fa','Fa#','Sol','Sol#','La','La#','Si'];
+function noteInfo(f){const m=freqMidi(f),r=Math.round(m);return {midi:r,cents:(m-r)*100,name:NAMES[((r%12)+12)%12],oct:Math.floor(r/12)-1};}
+
+/* ---------- Matcher: sigue una lista de pasos y los da por buenos al oír cada uno ---------- */
+/* steps: [{midis:[...]}] · push(chunk,sr) recibe audio continuo · el tiempo se mide en muestras (determinista). */
+class Matcher{
+  constructor(steps,o){
+    this.steps=steps;
+    this.o=Object.assign({hop:2048,confirm:2,evalFor:0.7,minRms:0.01,ringLen:32768,onStep:null,check:{}},o||{});
+    this.ring=new Float32Array(this.o.ringLen);this.n=0;this.lastAn=0;this.sr=44100;
+    this.idx=0;this.state='waiting';this.floor=0.002;this.prevRms=0;this.tOn=0;this.pass=0;this.peak=0;this.tRel=0;
+    this.results=steps.map(()=>({ok:false,attempts:0,firstTry:false,cents:null,last:null}));
+  }
+  get done(){return this.idx>=this.steps.length;}
+  _win(len){const L=Math.min(len,this.n,this.ring.length),out=new Float32Array(L),R=this.ring.length;for(let i=0;i<L;i++)out[i]=this.ring[(this.n-L+i)%R];return out;}
+  _rms(len){let s=0;const L=Math.min(len,this.n),R=this.ring.length;for(let i=0;i<L;i++){const v=this.ring[(this.n-L+i)%R];s+=v*v;}return Math.sqrt(s/Math.max(1,L));}
+  push(chunk,sr){
+    this.sr=sr;const R=this.ring.length;
+    for(let i=0;i<chunk.length;i++)this.ring[(this.n+i)%R]=chunk[i];
+    this.n+=chunk.length;
+    while(this.n-this.lastAn>=this.o.hop&&!this.done){this.lastAn+=this.o.hop;this._step();}
+  }
+  _step(){
+    const t=this.lastAn/this.sr,rms=this._rms(1024),o=this.o;
+    this.floor=Math.max(0.0005,Math.min(rms,this.floor*1.01));
+    const step=this.steps[this.idx],N=o.check.N||chooseN(step.midis),need=N/this.sr+0.02;
+    if(this.state==='waiting'){
+      if(rms>Math.max(o.minRms,this.floor*4)&&rms>this.prevRms*1.5){this.state='heard';this.tOn=t;this.pass=0;this.peak=rms;}
+    }else if(this.state==='heard'){
+      this.peak=Math.max(this.peak,rms);
+      const el=t-this.tOn;
+      if(el>=need){
+        const x=this._win(Math.min(N,Math.floor((el-0.01)*this.sr)));
+        const c=checkChord(x,this.sr,step.midis,Object.assign({},o.check,{N}));
+        this.results[this.idx].last=c;
+        if(c.ok){this.pass++;if(this.pass>=o.confirm){
+          const r=this.results[this.idx];r.ok=true;r.firstTry=r.attempts===0;r.cents=c.cents[0];
+          const done=this.idx;this.idx++;this.state='release';this.tRel=t;
+          if(o.onStep)o.onStep(done,r);
+        }}else this.pass=0;
+      }
+      if(this.state==='heard'&&el>=need+o.evalFor){
+        const r=this.results[this.idx];r.attempts++;this.state='release';this.tRel=t;
+        if(o.onStep)o.onStep(this.idx,r,true);
+      }
+    }else if(this.state==='release'){
+      this.peak=Math.max(this.peak,rms);
+      if(rms<this.peak*0.3||t-this.tRel>1.5){this.state='waiting';}
+    }
+    this.prevRms=rms;
+  }
+  summary(){return this.results.map((r,i)=>({step:i,ok:r.ok,firstTry:r.firstTry,attempts:r.attempts}));}
+}
+
+/* ---------- Listener: micrófono → bloques de audio (AudioWorklet) ---------- */
+const WORKLET=`class FMTap extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c&&c.length)this.port.postMessage(c.slice(0));return true;}}registerProcessor('fm-tap',FMTap);`;
+class Listener{
+  constructor(){this.ctx=null;this.stream=null;this.node=null;this.onChunk=null;this.running=false;this.level=0;this.sr=44100;}
+  static supported(){return !!(typeof navigator!=='undefined'&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&(typeof AudioContext!=='undefined'||typeof webkitAudioContext!=='undefined'));}
+  async start(onChunk){
+    if(this.running)return;
+    this.onChunk=onChunk;
+    this.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
+    const AC=window.AudioContext||window.webkitAudioContext;
+    this.ctx=new AC();this.sr=this.ctx.sampleRate;
+    const src=this.ctx.createMediaStreamSource(this.stream);
+    const emit=c=>{let s2=0;for(let i=0;i<c.length;i++)s2+=c[i]*c[i];this.level=Math.sqrt(s2/c.length);if(this.onChunk)this.onChunk(c,this.sr);};
+    let viaWorklet=false;
+    if(typeof AudioWorkletNode!=='undefined'&&this.ctx.audioWorklet){
+      // desde file:// la URL blob: no se puede cargar como módulo; se prueba data: y, si falla, ScriptProcessor
+      try{
+        await this.ctx.audioWorklet.addModule('data:application/javascript;base64,'+btoa(WORKLET));
+        this.node=new AudioWorkletNode(this.ctx,'fm-tap',{numberOfOutputs:0});
+        this.node.port.onmessage=e=>emit(e.data);
+        src.connect(this.node);viaWorklet=true;
+      }catch(_){viaWorklet=false;}
+    }
+    if(!viaWorklet){
+      const sp=this.ctx.createScriptProcessor(2048,1,1);
+      sp.onaudioprocess=e=>emit(new Float32Array(e.inputBuffer.getChannelData(0)));
+      const mute=this.ctx.createGain();mute.gain.value=0;
+      src.connect(sp);sp.connect(mute);mute.connect(this.ctx.destination);this.node=sp;
+    }
+    this.mode=viaWorklet?'worklet':'scriptprocessor';
+    if(this.ctx.state==='suspended')await this.ctx.resume();
+    this.running=true;
+  }
+  stop(){
+    this.running=false;
+    try{if(this.node)this.node.disconnect();}catch(_){}
+    try{if(this.stream)this.stream.getTracks().forEach(t=>t.stop());}catch(_){}
+    try{if(this.ctx)this.ctx.close();}catch(_){}
+    this.node=this.stream=this.ctx=null;this.level=0;
+  }
+}
+
+return {spectrum,fft,noteStrength,checkChord,detectF0,noteInfo,Matcher,Listener,midiFreq,freqMidi};
 });
 
 </script>
@@ -3403,6 +3642,38 @@ setInterval(()=>{
     bi.innerHTML=b&&AUD.backing?`Compás <b>${b.chord+1}</b> de ${AUD.backing.nchords} · acorde <b>${esc(AUD.backing.names[b.chord])}</b> · pulso ${b.beat+1}`:(FMAudio.progById(UI.audio.prog)?'Escala sugerida: '+esc(FMAudio.progById(UI.audio.prog).hint):'');
   }
 },80);
+/* ---------- micrófono (Etapa 9 · paso 1): detección de la nota que suena ---------- */
+const MIC={l:new FMListen.Listener(),ring:new Float32Array(16384),n:0,sr:44100,weak:false,err:'',last:null};
+function micPush(c,sr){const R=MIC.ring.length;MIC.sr=sr;for(let i=0;i<c.length;i++)MIC.ring[(MIC.n+i)%R]=c[i];MIC.n+=c.length;}
+function micWindow(len){const R=MIC.ring.length,L=Math.min(len,MIC.n,R),o=new Float32Array(L);for(let i=0;i<L;i++)o[i]=MIC.ring[(MIC.n-L+i)%R];return o;}
+function micPanelHtml(){
+  return `<h2>Micrófono</h2>
+    <button id="bMic" class="big">${MIC.l.running?'⏹ Parar micrófono':'🎤 Probar micrófono'}</button>
+    <div id="micOut" class="note" aria-live="polite">${MIC.err?esc(MIC.err):(MIC.l.running?'Toca una cuerda…':'Permite el micrófono y toca una cuerda: verás la nota que se oye.')}</div>
+    <div class="meter"><i id="micLvl"></i></div>
+    <label><input type="checkbox" id="optWeak" ${MIC.weak?'checked':''}> Mi micrófono capta poco los graves (móvil o portátil)</label>`;
+}
+function bindMicPanel(T){
+  const b=T.querySelector('#bMic');if(!b)return;
+  b.addEventListener('click',async()=>{
+    if(MIC.l.running){MIC.l.stop();MIC.err='';renderLesson();return;}
+    MIC.err='';
+    if(!FMListen.Listener.supported()){MIC.err='Este navegador no permite usar el micrófono aquí (usa Chrome, Edge o Safari actualizados y abre la página por https o desde el archivo).';renderLesson();return;}
+    try{AUD.stopAll();MIC.n=0;await MIC.l.start(micPush);}
+    catch(e){MIC.err=(e&&e.name==='NotAllowedError')?'Permiso del micrófono denegado. Actívalo en el navegador y vuelve a intentarlo.':'No se pudo abrir el micrófono: '+(e&&e.message||e);MIC.l.stop();}
+    renderLesson();
+  });
+  T.querySelector('#optWeak').addEventListener('change',e=>{MIC.weak=e.target.checked;});
+}
+setInterval(()=>{
+  const out=document.getElementById('micOut'),lv=document.getElementById('micLvl');
+  if(!out||!MIC.l.running)return;
+  if(lv)lv.style.width=Math.min(100,Math.round(Math.sqrt(MIC.l.level)*220))+'%';
+  const x=micWindow(4096),r=x.length>=4096?FMListen.detectF0(x,MIC.sr,70,1100):null;
+  if(r&&r.clarity>0.8){const ni=FMListen.noteInfo(r.f);MIC.last={midi:ni.midi,cents:ni.cents,t:performance.now()};
+    out.innerHTML=`Se oye: <b>${esc(Theory.nameNote(Theory.parseNote(['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'][((ni.midi%12)+12)%12]),state.lang))}${ni.midi>=0?Math.floor(ni.midi/12)-1:''}</b> · ${ni.cents>=0?'+':''}${ni.cents.toFixed(0)} cent ${Math.abs(ni.cents)<=12?'✓ afinada':ni.cents>0?'(aguda)':'(grave)'}`;}
+  else if(!MIC.last||performance.now()-MIC.last.t>900)out.textContent=MIC.l.level>0.01?'Se oye ruido pero no una nota clara…':'Silencio. Toca una cuerda.';
+},120);
 function renderLesson(){
   const L=CUR.lessonById(UI.lessonId),lv=CUR.LEVELS[L.level],st=CUR.lessonStats(PROG,L.id);
   let h=`<h1>${esc(L.id)} · ${esc(L.es)}</h1><p>Nivel ${L.level} · ${esc(lv.es)}</p><div id="lessonBody">${L.body.es}</div>`;
@@ -3417,6 +3688,7 @@ function renderLesson(){
   h+=`<button class="big pri" id="bGoPractice">Practicar esta lección →</button>`;
   h+=`<p style="margin-top:8px">Dominio: ${st.mastered?'<b class="ok">conseguido</b>':'≥ 90 % de acierto y mediana ≤ '+fmtMs(L.timeMs)+' en las últimas '+CUR.WINDOW+' respuestas'} · ${statLine(L.id)}</p>`;
   h+=lessonList();
+  h+=micPanelHtml();
   h+=`<h2>Opciones</h2><label><input type="checkbox" id="optFree" ${PROG.free?'checked':''}> Modo libre (sin bloqueos)</label>
       <label><input type="checkbox" id="optSound" ${UI.sound?'checked':''}> Sonido</label>
       <button id="bReset" style="margin-top:6px">${UI.resetArmed?'¿Seguro? Pulsa de nuevo para borrar el progreso':'Reiniciar progreso'}</button>`;
@@ -3424,7 +3696,7 @@ function renderLesson(){
   const T=el('tabLesson');
   T.querySelectorAll('.lsn').forEach(b=>b.addEventListener('click',()=>selectLesson(b.dataset.id,'lesson')));
   T.querySelectorAll('[data-tone]').forEach(b=>b.addEventListener('click',()=>playMidi(Theory.midiAt(+b.dataset.tone,0))));
-  bindAudioPanel(T);
+  bindAudioPanel(T);bindMicPanel(T);
   const bd=T.querySelector('#bDemo');if(bd)bd.addEventListener('click',()=>runDemo(L.demo));
   T.querySelector('#bGoPractice').addEventListener('click',()=>{UI.session=null;setTab('practice');});
   T.querySelector('#optFree').addEventListener('change',e=>{PROG.free=e.target.checked;saveProgress();renderAll();});
@@ -3601,7 +3873,7 @@ function renderAll(){
   if(UI.tab==='practice')renderPractice();
   if(UI.tab==='lesson')showLessonBoard();
 }
-window.__fm.audio=AUD;window.__fm.FMAudio=FMAudio;window.__fm.ui={UI,CUR,get prog(){return PROG;},FB2,answer,startSession,selectLesson,setTab};
+window.__fm.audio=AUD;window.__fm.mic=MIC;window.__fm.FMListen=FMListen;window.__fm.FMAudio=FMAudio;window.__fm.ui={UI,CUR,get prog(){return PROG;},FB2,answer,startSession,selectLesson,setTab};
 renderAll();setTab('lesson');
 
 /* Arranque: valida digitaciones, resuelve las 6 posturas y muestra la primera */
