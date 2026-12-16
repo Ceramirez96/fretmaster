@@ -33,6 +33,15 @@ body{display:flex;flex-direction:column}
 #fbHost svg{width:100%;height:auto;max-height:200px;display:block;user-select:none}
 #fbHost .hit{fill:transparent;cursor:pointer}#fbHost .hit:hover{fill:rgba(76,194,255,.18)}
 #fbHost.locked .hit{cursor:default}#fbHost.locked .hit:hover{fill:transparent}
+/* la mano 3D solo se ve cuando se usa: pestaña «Mano 3D» o una demostración pedida desde la lección */
+body:not(.hand-on) #view{display:none!important}
+body:not(.hand-on) #dock{flex:1;display:flex;flex-direction:column;justify-content:center}
+@media (min-width:821px) and (min-height:501px){body:not(.hand-on) #fbHost svg{max-height:62vh}}
+.seg{display:flex;gap:6px;margin:6px 0 10px}.seg button{flex:1;padding:9px 6px}.seg button.on{background:var(--acc);color:#04121c;border-color:var(--acc);font-weight:700}
+details.adv{margin:10px 0;border:1px solid var(--line);border-radius:8px;padding:2px 10px;background:#111723}
+details.adv>summary{cursor:pointer;padding:8px 0;color:var(--mut);font-size:13px}
+details.adv[open]>summary{color:var(--txt)}
+button.pri{background:var(--acc);color:#04121c;border-color:var(--acc);font-weight:700}button.pri[disabled]{opacity:.5}
 #tabs{display:flex;gap:6px;margin:-4px 0 12px;position:sticky;top:-16px;z-index:5;background:var(--panel);padding:4px 0 6px}
 #tabs button{flex:1;padding:7px 4px}
 .tab[hidden]{display:none}
@@ -154,6 +163,7 @@ input[type=range]{width:100%}
       <button data-v="back">Trasera</button>
       <button data-v="side">Lateral</button>
       <button data-v="iso">3/4</button>
+      <button id="bHideHand" hidden title="Ocultar la mano 3D">✕ Ocultar mano</button>
     </div>
   </div>
   <div id="dock" hidden>
@@ -172,36 +182,50 @@ input[type=range]{width:100%}
     <section id="tabHand" class="tab" hidden>
     <h1 id="chName">—</h1>
     <p id="chDesc"></p>
-    <div class="row">
-      <button id="bPrev" disabled>◀ Anterior</button>
-      <button id="bPlay" disabled>▶ Reproducir</button>
-      <button id="bNext" disabled>Siguiente ▶</button>
+    <div class="seg" id="handMode" role="tablist"><button data-m="chord" class="on" role="tab">🖐 Acordes</button><button data-m="seq" role="tab">🎼 Notas una a una</button></div>
+
+    <div id="hmChord">
+      <div class="row">
+        <button id="bPrev" disabled>◀ Anterior</button>
+        <button id="bPlay" disabled>▶ Reproducir</button>
+        <button id="bNext" disabled>Siguiente ▶</button>
+      </div>
+      <h2>Acordes</h2><div id="chips" class="chips"></div>
+      <button id="bStrum" style="margin-top:6px;width:100%">🔊 Sonar acorde</button>
+      <h2>Elegir otro acorde</h2>
+      <div class="row"><select id="tRoot" aria-label="Nota"></select><select id="vSuf" aria-label="Tipo de acorde"></select><select id="vIdx" aria-label="Forma"></select></div>
+      <button id="bVoice" class="big pri" disabled>Mostrar en la mano</button>
+      <div id="voiceMsg"></div>
+      <details class="adv"><summary>Formas CAGED (avanzado)</summary>
+        <div class="row" style="margin-top:6px"><select id="tForm" aria-label="Forma CAGED"></select><select id="tPos" aria-label="Posición"></select></div>
+        <button id="bGen" style="margin-top:6px;width:100%" disabled>Transportar la forma CAGED a la nota elegida</button>
+        <div id="genMsg"></div>
+      </details>
     </div>
-    <h2>Acordes</h2><div id="chips" class="chips"></div>
-    <button id="bStrum" style="margin-top:6px;width:100%">🔊 Sonar acorde</button>
-    <h2>Transportar forma CAGED</h2>
-    <div class="row"><select id="tRoot"></select><select id="tForm"></select><select id="tPos"></select></div>
-    <button id="bGen" style="margin-top:6px;width:100%" disabled>Generar y resolver</button>
-    <div id="genMsg"></div>
-    <h2>Acorde con séptima / extensión</h2>
-    <div class="row"><select id="vSuf"></select><select id="vIdx"></select></div>
-    <button id="bVoice" style="margin-top:6px;width:100%" disabled>Buscar forma y resolver</button>
-    <div id="voiceMsg"></div>
-    <h2>Secuencia nota por nota</h2>
-    <div class="row"><select id="sKind"></select></div>
-    <div class="row" style="margin-top:6px"><select id="sRoot"></select><select id="sScale"></select></div>
-    <div class="row" style="margin-top:6px"><select id="sBase"></select><select id="sDir"></select></div>
-    <label style="margin:8px 0 2px">Tempo <b id="bpmV">80</b> ppm</label>
-    <input type="range" id="sBpm" min="30" max="160" value="80">
-    <div class="row" style="margin-top:6px"><button id="bSeqPrep" disabled>Preparar</button><button id="bSeqPlay" disabled>▶ Tocar</button></div>
-    <div id="seqMsg"></div><div id="seqTbl"></div>
-    <h2>Digitación</h2><div id="chInfo"></div>
-    <h2>Estado</h2><div id="chState"></div>
-    <h2>Opciones</h2>
-    <label><input type="checkbox" id="optSolfa" checked> Notas en Do-Re-Mi (desmarcar: C-D-E)</label>
-    <label><input type="checkbox" id="optDebug"> Depuración anatómica</label>
-    <label><input type="checkbox" id="optGhost" checked> Mástil translúcido (ver palma y pulgar)</label>
-    <div id="dbg"></div>
+
+    <div id="hmSeq" hidden>
+      <p class="note">La mano toca una escala, un arpegio o un ejercicio nota por nota.</p>
+      <div class="row"><select id="sKind" aria-label="Qué tocar"></select></div>
+      <div class="row" style="margin-top:6px"><select id="sRoot" aria-label="Nota"></select><select id="sScale" aria-label="Escala, acorde o ejercicio"></select></div>
+      <label style="margin:8px 0 2px">Tempo <b id="bpmV">80</b> ppm</label>
+      <input type="range" id="sBpm" min="30" max="160" value="80" aria-label="Tempo">
+      <div class="row" style="margin-top:6px"><button id="bSeqGo" class="pri" disabled>▶ Preparar y tocar</button><button id="bSeqPlay" disabled>▶ Tocar</button></div>
+      <details class="adv"><summary>Más ajustes (traste, dirección)</summary>
+        <div class="row" style="margin-top:6px"><select id="sBase" aria-label="Posición o traste"></select><select id="sDir" aria-label="Dirección"></select></div>
+        <div class="row" style="margin-top:6px"><button id="bSeqPrep" disabled>Solo preparar</button></div>
+      </details>
+      <div id="seqMsg"></div><div id="seqTbl"></div>
+    </div>
+
+    <details class="adv" style="margin-top:14px"><summary>Detalles técnicos (digitación, estado, opciones)</summary>
+      <h2>Digitación</h2><div id="chInfo"></div>
+      <h2>Estado</h2><div id="chState"></div>
+      <h2>Opciones</h2>
+      <label><input type="checkbox" id="optSolfa" checked> Notas en Do-Re-Mi (desmarcar: C-D-E)</label>
+      <label><input type="checkbox" id="optDebug"> Depuración anatómica</label>
+      <label><input type="checkbox" id="optGhost" checked> Mástil translúcido (ver palma y pulgar)</label>
+      <div id="dbg"></div>
+    </details>
     </section>
   </aside>
 </div>
@@ -2932,10 +2956,10 @@ canvas.addEventListener('pointerup',endPtr);canvas.addEventListener('pointercanc
 canvas.addEventListener('wheel',e=>{
   e.preventDefault();CAM.half=clamp(CAM.half*(e.deltaY>0?1.08:0.92),40,260);updateCamera();
 },{passive:false});
-document.querySelectorAll('#viewbar button').forEach(b=>b.addEventListener('click',()=>{
+document.querySelectorAll('#viewbar button[data-v]').forEach(b=>b.addEventListener('click',()=>{
   const v={front:[0,0],back:[180,0],side:[90,0],iso:[35,22]}[b.dataset.v];
   CAM.az=v[0];CAM.el=v[1];updateCamera();
-  document.querySelectorAll('#viewbar button').forEach(o=>o.classList.toggle('on',o===b));
+  document.querySelectorAll('#viewbar button[data-v]').forEach(o=>o.classList.toggle('on',o===b));
 }));
 renderer.render(scene,camera);
 
@@ -3335,11 +3359,11 @@ el('bStrum').addEventListener('click',()=>{
 });
 el('bGen').addEventListener('click',()=>genCaged(el('tRoot').value,el('tForm').value,+el('tPos').value));
 /* formas de acordes con séptima/extensiones: Theory.findVoicings (raíz en el bajo, digitación validada) */
-const VOICE_SUF=['7','maj7','m7','m7b5','dim7','6','m6','sus2','sus4','add9','9','maj9','mMaj7'];
+const VOICE_SUF=['','m','7','maj7','m7','m7b5','dim7','6','m6','sus2','sus4','add9','9','maj9','mMaj7'];
 function fillVoiceSelects(){
   const a=el('vSuf'),b=el('vIdx'),sa=a.value,sb=b.value;
   a.innerHTML=VOICE_SUF.map(x=>`<option value="${x}">${esc(Theory.CHORDS[x].es)}</option>`).join('');
-  b.innerHTML=[1,2,3,4,5,6].map(i=>`<option value="${i-1}">Forma ${i}</option>`).join('');
+  b.innerHTML=[1,2,3,4,5,6].map(i=>`<option value="${i-1}">${i===1?'Forma más cómoda':'Otra forma '+i}</option>`).join('');
   if(sa)a.value=sa;if(sb)b.value=sb;
 }
 fillVoiceSelects();
@@ -3374,6 +3398,12 @@ function genVoicing(rootS,suf,idx){
 }
 function omitPcs(root,suf){const ns=Theory.chordNotes(root,suf);const i=ns.findIndex((n,k)=>Theory.CHORDS[suf].iv[k].semis===7);return ns.length>=4&&i>=0?[Theory.pc(ns[i])]:[];}
 el('bVoice').addEventListener('click',()=>genVoicing(el('tRoot').value,el('vSuf').value,+el('vIdx').value));
+function setHandMode(m){
+  el('hmChord').hidden=m!=='chord';el('hmSeq').hidden=m!=='seq';
+  document.querySelectorAll('#handMode button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+}
+document.querySelectorAll('#handMode button').forEach(b=>b.addEventListener('click',()=>setHandMode(b.dataset.m)));
+el('bHideHand').addEventListener('click',()=>{UI.handOn=false;updateHand();});
 
 /* =====================================================================
    12. SECUENCIAS NOTA POR NOTA (una pose por nota; el resto de dedos en espera sobre su traste)
@@ -3482,7 +3512,7 @@ function seqPrepare(){
   const uniq=new Map();
   steps.forEach(st=>{const k=stepKey(st);if(!uniq.has(k))uniq.set(k,buildStepSpec(st));});
   const todo=[...uniq].filter(([k,sp])=>!Cache.has(specKey(sp))).map(([k,sp])=>({key:k,spec:sp}));
-  seqStop();el('bSeqPrep').disabled=true;el('bSeqPlay').disabled=true;
+  seqStop();el('bSeqPrep').disabled=true;el('bSeqGo').disabled=true;el('bSeqPlay').disabled=true;
   const t0=performance.now();
   const finish=()=>{
     if(gen!==SEQ.gen)return;
@@ -3500,7 +3530,7 @@ function seqPrepare(){
     el('overlay').textContent=SEQ.title+(bad?' · '+bad+' no alcanzables':'');
     [...el('chips').children].forEach(b=>b.classList.remove('on'));
     seqSetMsg(`${notes.length} notas · ${todo.length?'calculado en '+Math.round(performance.now()-t0)+' ms'+(Pool.active?' (worker)':''):'desde caché'}`);
-    el('bSeqPrep').disabled=false;el('bSeqPlay').disabled=false;invalidate();
+    el('bSeqPrep').disabled=false;el('bSeqGo').disabled=false;el('bSeqPlay').disabled=false;invalidate();
     if(SEQ.autoplay){SEQ.autoplay=false;SEQ.playing=true;el('bSeqPlay').textContent='⏸ Pausar';seqSound(0);}
   };
   if(!todo.length){finish();return;}
@@ -3509,7 +3539,7 @@ function seqPrepare(){
   Pool.run({type:'seq',items:todo},m=>{
     Cache.set(specKey(specOf.get(m.key)),{sol:m.sol});
     if(gen===SEQ.gen)seqSetMsg('Calculando '+(m.progress+1)+'/'+todo.length+'…');
-  }).then(finish).catch(e=>{console.error(e);seqSetMsg('<span class="bad">Error: '+e.message+'</span>');el('bSeqPrep').disabled=false;});
+  }).then(finish).catch(e=>{console.error(e);seqSetMsg('<span class="bad">Error: '+e.message+'</span>');el('bSeqPrep').disabled=false;el('bSeqGo').disabled=false;});
 }
 function stepSeq(dt){
   if(!SEQ.ready)return;
@@ -3531,6 +3561,7 @@ function stepSeq(dt){
 }
 el('sBpm').addEventListener('input',e=>{SEQ.bpm=+e.target.value;el('bpmV').textContent=e.target.value;});
 el('bSeqPrep').addEventListener('click',seqPrepare);
+el('bSeqGo').addEventListener('click',()=>{SEQ.autoplay=true;seqPrepare();});
 el('bSeqPlay').addEventListener('click',()=>{
   if(!SEQ.ready)return;
   if(state.mode!=='seq')return;
@@ -3675,13 +3706,20 @@ function renderLevels(){
     const sm=CUR.levelSummary(PROG,L.id);
     b.innerHTML=`${L.id} · ${esc(L.es)}`+(L.soon?'<span class="pr">próximamente</span>':`<span class="pr">${sm.done}/${sm.total}</span>`);
     b.disabled=!!L.soon;b.classList.toggle('on',L.id===UI.level);
-    b.addEventListener('click',()=>{UI.level=L.id;const first=CUR.LESSONS.find(l=>l.level===L.id&&CUR.isUnlocked(PROG,l.id))||CUR.LESSONS.find(l=>l.level===L.id);if(first&&(UI.session||CUR.lessonById(UI.lessonId).level!==L.id))selectLesson(first.id,'lesson');else{renderAll();}});
+    b.addEventListener('click',()=>{UI.level=L.id;const first=CUR.LESSONS.find(l=>l.level===L.id&&lessonUnlocked(l.id))||CUR.LESSONS.find(l=>l.level===L.id);if(first&&(UI.session||CUR.lessonById(UI.lessonId).level!==L.id))selectLesson(first.id,'lesson');else{renderAll();}});
     nav.appendChild(b);
   });
   const on=nav.querySelector('.on');if(on&&nav.scrollWidth>nav.clientWidth)nav.scrollLeft=Math.max(0,on.offsetLeft-(nav.clientWidth-on.offsetWidth)/2);
   const done=CUR.LESSONS.filter(l=>CUR.lessonStats(PROG,l.id).mastered).length;
   el('topInfo').textContent='Dominadas '+done+'/'+CUR.LESSONS.length;
 }
+function updateHand(){
+  const on=UI.tab==='hand'||(UI.handOn&&UI.tab==='lesson');
+  document.body.classList.toggle('hand-on',!!on);
+  const hb=el('bHideHand');if(hb)hb.hidden=UI.tab==='hand';
+  invalidate();
+}
+function showHand(){UI.handOn=true;updateHand();}
 function setTab(t){
   UI.tab=t;document.body.dataset.tab=t;
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
@@ -3690,7 +3728,7 @@ function setTab(t){
   el('dock').hidden=!dockOn;
   if(t==='lesson')showLessonBoard();
   if(t==='practice')renderPractice();
-  invalidate();
+  updateHand();
 }
 document.querySelectorAll('#tabs button').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.t==='practice'&&!UI.session)UI.session=null;setTab(b.dataset.t);}));
 el('langBtn').addEventListener('click',()=>{const c=el('optSolfa');c.checked=!c.checked;c.dispatchEvent(new Event('change'));});
@@ -3701,13 +3739,14 @@ el('optSolfa').addEventListener('change',()=>{
 
 /* ---- Lección ---- */
 function selectLesson(id,tab){
-  if(!CUR.isUnlocked(PROG,id)){
+  if(!lessonUnlocked(id)){
     const i=CUR.LESSONS.findIndex(l=>l.id===id),prev=CUR.LESSONS[i-1];
     el('dockBar').textContent='';
-    flash('🔒 Domina antes «'+prev.es+'» (≥ 90 % en 10 respuestas y tiempo medio dentro del límite), o activa el modo libre.');
+    if(!CUR.isUnlocked(PROG,id))flash('🔒 Domina antes «'+prev.es+'» (≥ 90 % en 10 respuestas y tiempo medio dentro del límite), o activa el modo libre.');
+    else flash('🔒 Falta tocar «'+prev.es+'» con el micrófono: dominar sus acordes y su secuencia (o activa «sin micrófono» / modo libre en Opciones).');
     return;
   }
-  UI.lessonId=id;UI.level=CUR.lessonById(id).level;UI.session=null;UI.resetArmed=false;
+  UI.lessonId=id;UI.level=CUR.lessonById(id).level;UI.session=null;UI.resetArmed=false;UI.handOn=false;if(typeof guideHandStop==='function')guideHandStop('');
   renderAll();setTab(tab||'lesson');
 }
 let flashT=0;
@@ -3724,11 +3763,112 @@ function statLine(id){
 function lessonList(){
   let h='<h2>Lecciones del nivel '+UI.level+'</h2>';
   CUR.LESSONS.filter(l=>l.level===UI.level).forEach(l=>{
-    const un=CUR.isUnlocked(PROG,l.id),m=CUR.lessonStats(PROG,l.id).mastered;
-    h+=`<button class="lsn ${un?'':'lock'} ${l.id===UI.lessonId?'cur':''}" data-id="${l.id}"><span>${m?'✅':(un?'🔓':'🔒')}</span><span>${l.id} · ${esc(l.es)}</span><small>${statLine(l.id)}</small></button>`;
+    const un=lessonUnlocked(l.id),m=CUR.lessonStats(PROG,l.id).mastered,hg=FMGuide.hasGuide(l.id),pl=hg?(PLAYS.mastered[l.id]?' · 🎸 tocado':' · falta tocar'):'';
+    h+=`<button class="lsn ${un?'':'lock'} ${l.id===UI.lessonId?'cur':''}" data-id="${l.id}"><span>${m?(hg&&!PLAYS.mastered[l.id]?'🟡':'✅'):(un?'🔓':'🔒')}</span><span>${l.id} · ${esc(l.es)}</span><small>${statLine(l.id)}${pl}</small></button>`;
   });
   return h;
 }
+
+/* ---- Paso 4: practicar tocando con validación por micrófono + dominio para avanzar ---- */
+const PLAY_REPS=3,PLAY_PASSES=2;
+let PLAYS={mastered:{},skip:false};
+try{const j=JSON.parse(localStorage.getItem('fm_play')||'null');if(j&&typeof j==='object')PLAYS={mastered:j.mastered||{},skip:!!j.skip};}catch(_){}
+function savePlays(){try{localStorage.setItem('fm_play',JSON.stringify(PLAYS));}catch(_){}}
+function lessonUnlocked(id){
+  if(!CUR.isUnlocked(PROG,id))return false;
+  if(PROG.free||PLAYS.skip)return true;
+  const i=CUR.LESSONS.findIndex(l=>l.id===id),prev=CUR.LESSONS[i-1];
+  return !(prev&&FMGuide.hasGuide(prev.id)&&!PLAYS.mastered[prev.id]);
+}
+const PLAY={on:false,phase:'chords',m:null,reps:[],passes:0,msg:'',diag:'',deaf:0,tries:0,key:''};
+function playGuide(){const L=CUR.lessonById(UI.lessonId);return {L,g:guideCur(L)};}
+function playKey(L){return L.id+'|'+UI.guide.key+'|'+UI.guide.prog+'|'+UI.guide.size;}
+function mreset(m){m.idx=0;m.results=m.steps.map(()=>({ok:false,attempts:0,firstTry:false,cents:null,last:null}));}
+function playDiag(c,chord){
+  if(!c)return '';
+  if(c.silent)return 'No se oyó nada claro: toca el acorde más cerca del micrófono y deja sonar las cuerdas.';
+  const nm=m=>micNoteName(m),byMidi=m=>{const t=chord.tones.find(x=>x.midi===m);return t?`${nm(m)} (cuerda ${t.s})`:nm(m);};
+  const out=[];
+  if(c.missing.length)out.push('Faltan: '+c.missing.map(byMidi).join(', ')+' — revisa que ningún dedo apague esa cuerda y púlsala bien');
+  if(c.extras.length)out.push('Suenan notas que no son del acorde: '+c.extras.map(nm).join(', ')+' — apaga las cuerdas que no se tocan');
+  if(c.outOfTune)out.push('Suena desafinado (≈ '+Math.round(c.cents[0])+' cent): afina o calibra el micrófono');
+  return out.length?out.join('. ')+'.':'';
+}
+function playRender(){const b=document.getElementById('playBox');if(b){b.innerHTML=playHtml();bindPlay();}}
+function playStop(msg){PLAY.on=false;PLAY.m=null;if(msg!==undefined)PLAY.msg=msg;}
+function playChordsDone(){return PLAY.reps.length>0&&PLAY.reps.every(n=>n>=PLAY_REPS);}
+function playMaster(L){
+  PLAYS.mastered[L.id]=true;savePlays();playStop('🎉 ¡Dominado! Acordes y secuencia correctos. Ya puedes avanzar a la siguiente lección.');
+  renderAll();
+}
+function playStartPhase(){
+  const {g}=playGuide();if(!g){playStop('');return;}
+  const sel=UI.guide.sel;
+  if(PLAY.phase==='chords'){
+    const c=g.chords[sel];
+    PLAY.m=new FMListen.Matcher([{midis:c.voicing.midis}],{check:{weakBass:MIC.weak},onStep:(i,r,failed)=>{
+      const ch=playGuide().g.chords[sel];PLAY.tries++;
+      if(failed){PLAY.reps[sel]=0;PLAY.diag=playDiag(r.last,ch);PLAY.msg=`✗ Repite el ${ch.symbol}. Vuelves a 0/${PLAY_REPS}.`;}
+      else{PLAY.reps[sel]=(PLAY.reps[sel]||0)+1;PLAY.diag='';
+        mreset(PLAY.m);
+        if(playChordsDone()){PLAY.msg='✓ Todos los acordes dominados. Ahora toca la secuencia completa.';PLAY.phase='seq';PLAY.passes=0;playStartPhase();}
+        else if(PLAY.reps[sel]>=PLAY_REPS)PLAY.msg=`✓ ${ch.symbol} dominado. Elige el siguiente acorde.`;
+        else PLAY.msg=`✓ ${ch.symbol}: ${PLAY.reps[sel]}/${PLAY_REPS}. Vuelve a tocarlo.`;}
+      playRender();
+    }});
+    mreset(PLAY.m);
+  }else{
+    PLAY.m=new FMListen.Matcher(g.chords.map(c=>({midis:c.voicing.midis})),{check:{weakBass:MIC.weak},onStep:(i,r,failed)=>{
+      const gg=playGuide().g,ch=gg.chords[i];PLAY.tries++;
+      if(failed){PLAY.passes=0;PLAY.diag=playDiag(r.last,ch);PLAY.msg=`✗ Falló en ${ch.symbol} (acorde ${i+1} de ${gg.chords.length}). Se reinicia la pasada: empieza otra vez desde ${gg.chords[0].symbol}.`;mreset(PLAY.m);}
+      else{PLAY.diag='';
+        if(PLAY.m.idx>=gg.chords.length){PLAY.passes++;
+          if(PLAY.passes>=PLAY_PASSES){playMaster(playGuide().L);return;}
+          PLAY.msg=`✓ Pasada limpia ${PLAY.passes}/${PLAY_PASSES}. Otra vez desde ${gg.chords[0].symbol}.`;mreset(PLAY.m);}
+        else PLAY.msg=`✓ ${ch.symbol}. Siguiente: ${gg.chords[PLAY.m.idx].symbol}.`;}
+      playRender();
+    }});
+  }
+}
+async function playStart(){
+  const {L,g}=playGuide();if(!g)return;
+  if(!MIC.l.running){
+    if(!FMListen.Listener.supported()){PLAY.msg='Este navegador no permite usar el micrófono aquí. Usa Chrome, Edge o Safari actualizados, o activa «sin micrófono» en Opciones.';playRender();return;}
+    try{AUD.stopAll();MIC.n=0;MIC.hist=[];await MIC.l.start(micPush);}
+    catch(e){PLAY.msg=(e&&e.name==='NotAllowedError')?'Permiso del micrófono denegado. Actívalo en el navegador y vuelve a intentarlo (o activa «sin micrófono» en Opciones).':'No se pudo abrir el micrófono: '+(e&&e.message||e);MIC.l.stop();PLAY.on=false;playRender();return;}
+  }
+  const key=playKey(L);
+  if(PLAY.key!==key){PLAY.key=key;PLAY.reps=g.chords.map(()=>0);PLAY.passes=0;PLAY.phase='chords';PLAY.diag='';PLAY.tries=0;}
+  PLAY.on=true;PLAY.msg=PLAY.phase==='chords'?`Toca el ${g.chords[UI.guide.sel].symbol} (${PLAY_REPS} veces seguidas bien).`:`Toca la secuencia completa desde ${g.chords[0].symbol}.`;
+  playStartPhase();playRender();
+}
+function playHtml(){
+  const L=CUR.lessonById(UI.lessonId),g=guideCur(L);if(!g)return '';
+  const sel=UI.guide.sel,mine=PLAY.key===playKey(L),reps=mine?PLAY.reps:g.chords.map(()=>0);
+  const chips=g.chords.map((c,i)=>`<button data-i="${i}" class="${i===sel?'on':''}">${esc(c.symbol)} ${'●'.repeat(Math.min(reps[i]||0,PLAY_REPS))}${'○'.repeat(Math.max(0,PLAY_REPS-(reps[i]||0)))}</button>`).join('');
+  const done=!!PLAYS.mastered[L.id],ph=mine?PLAY.phase:'chords';
+  return `<h2>Practica tocando ${done?'🎸 dominado':''}</h2>
+    <p class="note">1) Cada acorde ${PLAY_REPS} veces seguidas bien · 2) la secuencia completa ${PLAY_PASSES} veces sin fallar. Un fallo reinicia el contador. Hasta dominarlo no se desbloquea la siguiente lección (salvo modo libre u «sin micrófono» en Opciones).</p>
+    <div class="chips" id="pChords">${chips}</div>
+    <div class="row"><button id="pStart" class="pri">${PLAY.on?'⏹ Detener':'🎤 Empezar a tocar'}</button><button id="pHear">🔊 Escuchar ejemplo</button><button id="pHand">🖐 Ver en la mano</button></div>
+    <div class="note" id="pPhase">${ph==='chords'?'Fase 1 · acordes sueltos':'Fase 2 · secuencia completa ('+(mine?PLAY.passes:0)+'/'+PLAY_PASSES+' pasadas)'}</div>
+    <div id="pMsg" aria-live="polite">${esc(PLAY.msg)}</div>
+    <div class="note" id="pDiag">${esc(PLAY.diag)}</div>
+    <div class="meter"><i id="pLvl"></i></div>`;
+}
+function bindPlay(){
+  const r=document.getElementById('playBox');if(!r)return;
+  r.querySelectorAll('#pChords button').forEach(b=>b.addEventListener('click',()=>{
+    UI.guide.sel=+b.dataset.i;
+    if(PLAY.on&&PLAY.phase==='seq'){PLAY.phase='chords';}
+    if(PLAY.on){PLAY.diag='';playStartPhase();}
+    renderLesson();showLessonBoard();
+  }));
+  r.querySelector('#pStart').addEventListener('click',()=>{if(PLAY.on){playStop('Detenido.');playRender();}else playStart();});
+  r.querySelector('#pHear').addEventListener('click',()=>{const {g}=playGuide();if(!g)return;PLAY.deaf=performance.now()+1800;if(PLAY.m)mreset(PLAY.m);guideSound(g.chords[UI.guide.sel]);});
+  r.querySelector('#pHand').addEventListener('click',()=>guideHand('one'));
+}
+setInterval(()=>{const lv=document.getElementById('pLvl');if(lv)lv.style.width=Math.min(100,Math.round(Math.sqrt(MIC.l.level||0)*220))+'%';},120);
 
 /* ---- Panel de audio: metrónomo y pistas de acompañamiento ---- */
 function backingMidis(chords,keyName){
@@ -3897,7 +4037,7 @@ async function guideHand(mode){
   const L=CUR.lessonById(UI.lessonId);if(!FMGuide.hasGuide(L.id))return;
   if(NO_GL){guideHandSay('Tu navegador no permite gráficos 3D: la guía sigue funcionando en el diapasón.');return;}
   if(!state.solved){guideHandSay('La mano aún se está calculando; inténtalo en unos segundos.');return;}
-  guideHandStop('');const token=GH.token;
+  guideHandStop('');const token=GH.token;showHand();setHandMode('chord');
   guideHandSay('Calculando la posición de la mano…');
   const r=await guideHandReady(L,token);if(!r||token!==GH.token)return;
   const {g,res}=r,G=UI.guide,changed=GH.exclude.size>0&&res.slots.length>0;
@@ -3955,7 +4095,7 @@ function bindGuidePanel(T,L){
 /* ---------- micrófono (Etapa 9): detección de la nota que suena + calibración ---------- */
 const MIC={l:new FMListen.Listener(),ring:new Float32Array(16384),n:0,sr:44100,weak:false,err:'',last:null,hist:[],cal:null,calMsg:'',calStr:5};
 try{const v=parseFloat(localStorage.getItem('fm_a4'));if(v>400&&v<480)FMListen.setA4(v);}catch(_){}
-function micPush(c,sr){const R=MIC.ring.length;MIC.sr=sr;for(let i=0;i<c.length;i++)MIC.ring[(MIC.n+i)%R]=c[i];MIC.n+=c.length;}
+function micPush(c,sr){if(PLAY.on&&PLAY.m&&performance.now()>PLAY.deaf)PLAY.m.push(c,sr);const R=MIC.ring.length;MIC.sr=sr;for(let i=0;i<c.length;i++)MIC.ring[(MIC.n+i)%R]=c[i];MIC.n+=c.length;}
 function micWindow(len){const R=MIC.ring.length,L=Math.min(len,MIC.n,R),o=new Float32Array(L);for(let i=0;i<L;i++)o[i]=MIC.ring[(MIC.n-L+i)%R];return o;}
 const PCN=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 function micNoteName(midi){return Theory.nameNote(Theory.parseNote(PCN[((midi%12)+12)%12]),state.lang)+(Math.floor(midi/12)-1);}
@@ -4039,22 +4179,25 @@ function renderLesson(){
   h+=`<p style="margin-top:8px">Dominio: ${st.mastered?'<b class="ok">conseguido</b>':'≥ 90 % de acierto y mediana ≤ '+fmtMs(L.timeMs)+' en las últimas '+CUR.WINDOW+' respuestas'} · ${statLine(L.id)}</p>`;
   h+=lessonList();
   h+=guidePanelHtml(L);
+  if(FMGuide.hasGuide(L.id))h+='<div id="playBox">'+playHtml()+'</div>';
   h+=micPanelHtml();
   h+=`<h2>Opciones</h2><label><input type="checkbox" id="optFree" ${PROG.free?'checked':''}> Modo libre (sin bloqueos)</label>
+      <label><input type="checkbox" id="optSkipPlay" ${PLAYS.skip?'checked':''}> No tengo micrófono: no exigir tocar para avanzar</label>
       <label><input type="checkbox" id="optSound" ${UI.sound?'checked':''}> Sonido</label>
       <button id="bReset" style="margin-top:6px">${UI.resetArmed?'¿Seguro? Pulsa de nuevo para borrar el progreso':'Reiniciar progreso'}</button>`;
   el('tabLesson').innerHTML=h;
   const T=el('tabLesson');
   T.querySelectorAll('.lsn').forEach(b=>b.addEventListener('click',()=>selectLesson(b.dataset.id,'lesson')));
   T.querySelectorAll('[data-tone]').forEach(b=>b.addEventListener('click',()=>playMidi(Theory.midiAt(+b.dataset.tone,0))));
-  bindAudioPanel(T);bindGuidePanel(T,L);bindMicPanel(T);
+  bindAudioPanel(T);bindGuidePanel(T,L);bindPlay();bindMicPanel(T);
   const bd=T.querySelector('#bDemo');if(bd)bd.addEventListener('click',()=>runDemo(L.demo));
   T.querySelector('#bGoPractice').addEventListener('click',()=>{UI.session=null;setTab('practice');});
   T.querySelector('#optFree').addEventListener('change',e=>{PROG.free=e.target.checked;saveProgress();renderAll();});
+  T.querySelector('#optSkipPlay').addEventListener('change',e=>{PLAYS.skip=e.target.checked;savePlays();renderAll();});
   T.querySelector('#optSound').addEventListener('change',e=>{UI.sound=e.target.checked;});
   T.querySelector('#bReset').addEventListener('click',()=>{
     if(!UI.resetArmed){UI.resetArmed=true;renderLesson();return;}
-    PROG=CUR.newProgress();saveProgress();UI.resetArmed=false;UI.lessonId='0.1';UI.level=0;UI.session=null;renderAll();
+    PROG=CUR.newProgress();saveProgress();PLAYS={mastered:{},skip:PLAYS.skip};savePlays();PLAY.key='';playStop('');UI.resetArmed=false;UI.lessonId='0.1';UI.level=0;UI.session=null;renderAll();
   });
 }
 function showLessonBoard(){
@@ -4070,6 +4213,8 @@ function showLessonBoard(){
 }
 function runDemo(d){
   if(!d||!state.solved)return;
+  const usesHand=['chord','voicing','caged','seq'].includes(d.type);
+  if(usesHand&&!NO_GL){showHand();setHandMode(d.type==='seq'?'seq':'chord');}
   if(d.type==='chord'){const i=CHORDS.findIndex(c=>c.id===d.id);if(i>=0)goTo(i);}
   else if(d.type==='voicing'){
     el('tRoot').value=d.root;el('vSuf').value=d.suffix;el('vIdx').value=String(d.idx||0);
@@ -4101,11 +4246,7 @@ function runDemo(d){
     SEQ.autoplay=true;seqPrepare();
   }
   if(NO_GL)flash('Este dispositivo no admite WebGL: la mano 3D no está disponible (el resto de la app sí).');
-  else{
-    const compact=window.matchMedia&&window.matchMedia('(max-width:640px),(max-width:820px) and (orientation:portrait),(max-height:500px) and (orientation:landscape)').matches;
-    if(compact)setTab('hand');
-    flash('La mano 3D muestra la demostración: pestaña «Mano 3D» para más controles.');
-  }
+  else if(usesHand)flash('La mano 3D muestra la demostración (✕ Ocultar mano para cerrarla; pestaña «Mano 3D» para más controles).');
 }
 
 /* ---- Práctica ---- */
@@ -4225,7 +4366,7 @@ function renderAll(){
   if(UI.tab==='practice')renderPractice();
   if(UI.tab==='lesson')showLessonBoard();
 }
-window.__fm.audio=AUD;window.__fm.FMGuide=FMGuide;window.__fm.mic=MIC;window.__fm.FMListen=FMListen;window.__fm.FMAudio=FMAudio;window.__fm.ui={UI,CUR,get prog(){return PROG;},FB2,answer,startSession,selectLesson,setTab,state,CHORDS,GH};
+window.__fm.audio=AUD;window.__fm.FMGuide=FMGuide;window.__fm.mic=MIC;window.__fm.FMListen=FMListen;window.__fm.FMAudio=FMAudio;window.__fm.play={PLAY,get PLAYS(){return PLAYS;},lessonUnlocked};window.__fm.ui={UI,CUR,get prog(){return PROG;},FB2,answer,startSession,selectLesson,setTab,state,CHORDS,GH};
 renderAll();setTab('lesson');
 
 /* Arranque: valida digitaciones, resuelve las 6 posturas y muestra la primera */
@@ -4235,7 +4376,7 @@ prepare(()=>{
   state.idx=first;state.x=CHORDS[first].sol.x.slice();state.solved=true;state.pressure=1;
   disp.forearm.visible=true;disp.apply(state.x);
   ['bPrev','bPlay','bNext'].forEach(id=>{el(id).disabled=false;});
-  el('bGen').disabled=false;el('bVoice').disabled=false;el('bSeqPrep').disabled=false;renderChips();
+  el('bGen').disabled=false;el('bVoice').disabled=false;el('bSeqPrep').disabled=false;el('bSeqGo').disabled=false;renderChips();
   showChord(first);
   invalidate();
 });
