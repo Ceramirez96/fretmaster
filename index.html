@@ -1734,8 +1734,13 @@ const nm=(n,lang)=>T.nameNote(n,lang);
 const fmtFret=sh=>sh.map(x=>x==='x'?'×':x).join(' ');
 
 /* Elige, para cada acorde de la secuencia, la forma que menos obliga a mover la mano (Viterbi sobre las candidatas). */
-function chooseVoicings(chords){
-  const cands=chords.map(c=>T.findVoicings(c.root,c.suffix,{maxFret:9,limit:6}));
+const shapeKey=(root,suffix,shape)=>T.pc(root)+suffix+'|'+shape.join(',');
+function chooseVoicings(chords,exclude){
+  const ex=new Set(exclude||[]);
+  const cands=chords.map(c=>{
+    const all=T.findVoicings(c.root,c.suffix,{maxFret:9,limit:6+ex.size}),ok=all.filter(v=>!ex.has(shapeKey(c.root,c.suffix,v.shape)));
+    return (ok.length?ok:all).slice(0,6);    // si todas están excluidas se conserva la mejor (la interfaz avisará de que la mano no la alcanza)
+  });
   if(cands.some(c=>!c.length))return null;
   const centre=v=>{const f=v.shape.filter(x=>x!=='x'&&x>0);return f.length?f.reduce((a,b)=>a+b,0)/f.length:0;};
   const n=chords.length,cost=[],back=[];
@@ -1773,7 +1778,7 @@ function build(lessonId,opts){
     const h=H[d],suffix=pr.force!==undefined?pr.force:h.suffix,root=h.root;
     return {degree:d+1,roman:pr.force!==undefined?(['I','','','IV','V'][d]||h.roman)+'7':h.roman,root,suffix,fn:FN_ES[d]};
   });
-  const vs=chooseVoicings(chords);if(!vs)return null;
+  const vs=chooseVoicings(chords,opts.exclude);if(!vs)return null;
   const out=chords.map((c,i)=>{
     const notes=T.chordNotes(c.root,c.suffix),tokens=T.CHORDS[c.suffix].t.split(' '),v=vs[i];
     const parts=notes.map((n,k)=>({note:n,name:nm(n,lang),token:tokens[k],role:TOKEN_ES[tokens[k]]||tokens[k]}));
@@ -1785,7 +1790,7 @@ function build(lessonId,opts){
     return {i,degree:c.degree,roman:c.roman,fn:c.fn,fnText:FN_TXT[c.fn],root:c.root,suffix:c.suffix,
       symbol:T.chordSymbol(c.root,c.suffix,lang),name:T.chordLongName(c.root,c.suffix,lang),
       formula:tokens.join(' '),parts,stack,tones,
-      voicing:{shape:v.shape,fingers:v.fingers,barre:v.barre||null,midis:tones.map(t=>t.midi),text:fmtFret(v.shape)},
+      voicing:{shape:v.shape,fingers:v.fingers,barre:v.barre||null,midis:tones.map(t=>t.midi),text:fmtFret(v.shape),key:shapeKey(c.root,c.suffix,v.shape)},
       move,
       muted:v.shape.map((x,k)=>x==='x'?6-k:0).filter(Boolean)};
   });
@@ -1815,7 +1820,7 @@ function explainStep(g,i){
   return grado+mv;
 }
 
-return {KEYS,PROGS,LESSONS,TOKEN_ES,lessonIds,hasGuide,progById,build,explainChord,explainShape,explainStep,chooseVoicings};
+return {shapeKey,KEYS,PROGS,LESSONS,TOKEN_ES,lessonIds,hasGuide,progById,build,explainChord,explainShape,explainStep,chooseVoicings};
 });
 
 </script>
@@ -3793,11 +3798,12 @@ setInterval(()=>{
 },80);
 /* ---------- Guía de ejemplos (Etapa 9 · paso 2) ---------- */
 UI.guide={lesson:null,key:null,prog:null,size:null,sel:0};
+const GH={exclude:new Set(),token:0,running:false,msg:''};   // GH.exclude: formas que el modelo de mano no alcanza (se sustituyen por otra)
 function guideCur(L){
   if(!FMGuide.hasGuide(L.id))return null;
   const G=UI.guide;
   if(G.lesson!==L.id){const d=FMGuide.LESSONS[L.id];Object.assign(G,{lesson:L.id,key:d.key,prog:d.prog,size:d.size,sel:0});}
-  const g=FMGuide.build(L.id,{key:G.key,prog:G.prog,size:G.size,lang:state.lang});
+  const g=FMGuide.build(L.id,{key:G.key,prog:G.prog,size:G.size,lang:state.lang,exclude:[...GH.exclude]});
   if(g&&G.sel>=g.chords.length)G.sel=0;
   return g;
 }
@@ -3820,7 +3826,9 @@ function guidePanelHtml(L){
     <p class="note">${esc(g.progNote)} (en ${esc(g.keyName)} mayor)</p>
     <div class="chips" id="gSeq">${g.chords.map((c,i)=>`<button data-i="${i}" class="${i===G.sel?'on':''}">${esc(c.roman)} · ${esc(c.symbol)}</button>`).join('')}</div>
     <div class="gcard" id="gCard">${guideCardHtml(g)}</div>
-    <div class="row"><button id="gPlay">🔊 Sonar este acorde</button><button id="gPlaySeq">▶ Escuchar la secuencia</button></div>`;
+    <div class="row"><button id="gPlay">🔊 Sonar este acorde</button><button id="gPlaySeq">▶ Escuchar la secuencia</button></div>
+    <div class="row"><button id="gHand">🖐 Ver este acorde en la mano 3D</button><button id="gHandSeq">${GH.running?'⏹ Detener la mano':'🖐 Secuencia en la mano 3D'}</button></div>
+    <div class="note" id="gHandMsg" aria-live="polite">${esc(GH.msg)}</div>`;
 }
 function guideApplyBoard(){
   const L=CUR.lessonById(UI.lessonId),g=guideCur(L);if(!g)return;
@@ -3834,6 +3842,93 @@ function guideSound(c,t0){
   if(!UI.sound){flash('El sonido está desactivado (Opciones).');return false;}
   try{AUD.ensure();const t=(t0===undefined?AUD.ctx.currentTime+0.05:t0);AUD.strum(c.voicing.midis,t,0.75,'down',0.03);return true;}catch(e){return false;}
 }
+
+/* ---- mano 3D para la guía (paso 3): solo se muestran formas que el solver confirma alcanzables ---- */
+GH.slots=null;GH.gkey='';
+function guideHandStop(msg){GH.token++;GH.running=false;GH.msg=msg||'';const b=document.getElementById('gHandSeq');if(b)b.textContent='🖐 Secuencia en la mano 3D';const m=document.getElementById('gHandMsg');if(m)m.textContent=GH.msg;}
+function guideHandSay(t){GH.msg=t;const m=document.getElementById('gHandMsg');if(m)m.textContent=t;}
+GH.pool=new Map();   // forma → posición en CHORDS (se conservan entre ejemplos para no recalcular ni mover índices)
+function guideHandReset(){
+  // se vuelve a los acordes básicos solo con la mano quieta, fijando su pose para que no haya saltos
+  state.anim=null;state.pending=null;state.playing=false;
+  CHORDS.length=Math.min(CHORDS.length,8);GH.pool.clear();
+  const i=state.idx<CHORDS.length?state.idx:0,c=CHORDS[i];
+  state.idx=i;if(c&&c.sol){state.x=c.sol.x.slice();state.pressure=1;}
+  showChord(i);
+}
+async function guideHandPrepare(g){
+  let guard=0;while(state.anim&&guard++<100)await sleepT(100);
+  if(CHORDS.length>8+24)guideHandReset();
+  const slots=[],bad=[];
+  for(const c of g.chords){
+    const key=c.voicing.key;
+    if(GH.pool.has(key)){slots.push(GH.pool.get(key));continue;}
+    const root=Theory.parseNote(Theory.nameNote(c.root,'en')),rootS=Theory.nameNote(c.root,'en');
+    const ch=finalizeChord({id:c.symbol,root:rootS,suffix:c.suffix,desc:'Ejemplo guiado · '+c.roman+' de '+g.keyName+' mayor.',
+      shape:c.voicing.shape,fingers:c.voicing.fingers,barre:c.voicing.barre,optionalPcs:omitPcs(root,c.suffix)});
+    await prepareChordAsync(ch);
+    const r=ch.sol&&ch.sol.report,good=!ch.errs.length&&r&&r.ok&&r.thumbOk;
+    if(!good){bad.push(key);GH.pool.set(key,-1);slots.push(-1);continue;}
+    CHORDS.push(ch);const idx=CHORDS.length-1;GH.pool.set(key,idx);slots.push(idx);
+  }
+  renderChips();
+  return {slots,bad};
+}
+/* Prepara la secuencia completa en la mano; si una forma no es alcanzable, prueba con otra de la misma lista. Devuelve el ejemplo final. */
+async function guideHandReady(L,token){
+  let g=guideCur(L),res=null;
+  for(let it=0;it<5;it++){
+    res=await guideHandPrepare(g);if(token!==GH.token)return null;
+    if(!res.bad.length)break;
+    res.bad.forEach(k=>GH.exclude.add(k));g=guideCur(L);
+  }
+  GH.slots=res.slots;GH.gkey=g.key+'|'+g.prog+'|'+g.size;
+  return {g,res};
+}
+function guideHandShow(g,i,withSound){
+  if(!GH.slots||GH.gkey!==g.key+'|'+g.prog+'|'+g.size)return;
+  const slot=GH.slots[i];
+  if(slot===undefined)return;
+  if(slot<0){guideHandSay('La mano 3D no alcanza ninguna forma de '+g.chords[i].symbol+' (sí puedes oírla y verla en el diapasón).');return;}
+  goTo(slot);
+  if(withSound)guideSound(g.chords[i]);
+}
+async function guideHand(mode){
+  const L=CUR.lessonById(UI.lessonId);if(!FMGuide.hasGuide(L.id))return;
+  if(NO_GL){guideHandSay('Tu navegador no permite gráficos 3D: la guía sigue funcionando en el diapasón.');return;}
+  if(!state.solved){guideHandSay('La mano aún se está calculando; inténtalo en unos segundos.');return;}
+  guideHandStop('');const token=GH.token;
+  guideHandSay('Calculando la posición de la mano…');
+  const r=await guideHandReady(L,token);if(!r||token!==GH.token)return;
+  const {g,res}=r,G=UI.guide,changed=GH.exclude.size>0&&res.slots.length>0;
+  // el ejemplo puede haber cambiado de forma: se refresca el panel y el diapasón
+  renderLesson();showLessonBoard();
+  const gk=GH.gkey;
+  if(mode==='one'){
+    guideHandSay('');
+    if(res.slots[G.sel]<0)guideHandSay('La mano 3D no alcanza ninguna forma de '+g.chords[G.sel].symbol+'.');
+    else{guideHandShow(g,G.sel,true);if(GH.exclude.size)guideHandSay('Algunas formas se sustituyeron por otras que la mano 3D sí alcanza.');}
+    return;
+  }
+  GH.running=true;GH.msg='';const b=document.getElementById('gHandSeq');if(b)b.textContent='⏹ Detener la mano';
+  const myTok=GH.token;
+  for(let i=0;i<g.chords.length;i++){
+    if(myTok!==GH.token||!GH.running)return;
+    G.sel=i;const gc=document.getElementById('gCard');
+    if(gc&&UI.lessonId===L.id){gc.innerHTML=guideCardHtml(g);document.querySelectorAll('#gSeq button').forEach(x=>x.classList.toggle('on',+x.dataset.i===i));guideApplyBoard();}
+    const slot=res.slots[i];
+    if(slot<0){guideHandSay('Se omite '+g.chords[i].symbol+': la mano 3D no alcanza ninguna forma.');await sleepT(1500,myTok);continue;}
+    guideHandSay('');
+    goTo(slot);
+    // esperar a que termine el movimiento
+    let guard=0;while(myTok===GH.token&&(state.anim||state.pending!==null)&&guard++<200)await sleepT(100,myTok);
+    if(myTok!==GH.token)return;
+    guideSound(g.chords[i]);
+    await sleepT(1700,myTok);
+  }
+  if(myTok===GH.token){GH.running=false;guideHandSay(GH.exclude.size?'Fin. Algunas formas se sustituyeron por otras que la mano 3D sí alcanza.':'Fin de la secuencia.');const b2=document.getElementById('gHandSeq');if(b2)b2.textContent='🖐 Secuencia en la mano 3D';}
+}
+const sleepT=(ms,tok)=>new Promise(r=>setTimeout(r,ms));
 function bindGuidePanel(T,L){
   const g=guideCur(L);if(!g)return;
   const G=UI.guide,redo=()=>{renderLesson();showLessonBoard();};
@@ -3844,8 +3939,11 @@ function bindGuidePanel(T,L){
     G.sel=+b.dataset.i;
     T.querySelectorAll('#gSeq button').forEach(x=>x.classList.toggle('on',x===b));
     T.querySelector('#gCard').innerHTML=guideCardHtml(g);guideApplyBoard();guideSound(g.chords[G.sel]);
+    if(GH.slots&&!GH.running)guideHandShow(g,G.sel,false);
   }));
   T.querySelector('#gPlay').addEventListener('click',()=>guideSound(g.chords[G.sel]));
+  T.querySelector('#gHand').addEventListener('click',()=>guideHand('one'));
+  T.querySelector('#gHandSeq').addEventListener('click',()=>{if(GH.running){guideHandStop('Detenido.');}else guideHand('seq');});
   T.querySelector('#gPlaySeq').addEventListener('click',()=>{
     if(!UI.sound){flash('El sonido está desactivado (Opciones).');return;}
     try{AUD.ensure();AUD.stopAll();const t=AUD.ctx.currentTime+0.1,bar=1.8;
@@ -4127,7 +4225,7 @@ function renderAll(){
   if(UI.tab==='practice')renderPractice();
   if(UI.tab==='lesson')showLessonBoard();
 }
-window.__fm.audio=AUD;window.__fm.FMGuide=FMGuide;window.__fm.mic=MIC;window.__fm.FMListen=FMListen;window.__fm.FMAudio=FMAudio;window.__fm.ui={UI,CUR,get prog(){return PROG;},FB2,answer,startSession,selectLesson,setTab};
+window.__fm.audio=AUD;window.__fm.FMGuide=FMGuide;window.__fm.mic=MIC;window.__fm.FMListen=FMListen;window.__fm.FMAudio=FMAudio;window.__fm.ui={UI,CUR,get prog(){return PROG;},FB2,answer,startSession,selectLesson,setTab,state,CHORDS,GH};
 renderAll();setTab('lesson');
 
 /* Arranque: valida digitaciones, resuelve las 6 posturas y muestra la primera */
