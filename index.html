@@ -495,7 +495,10 @@ function makeEvaluator(spec,sk){
       for(let i=0;i<3;i++)for(const t of TS){
         P.lerpVectors(FP[f][i],FP[f][i+1],t);
         pen(det?FN[f]+'–mástil':'',boxPen(P,Rr[i]+(Rr[i+1]-Rr[i])*t));
-      }}
+      }
+      // nudillo (MCP): tampoco puede quedar dentro del mástil
+      if(!spec.noKnuckle)pen(det?FN[f]+'–mástil (nudillo)':'',boxPen(FP[f][0],Rr[0]));
+    }
     // --- colisiones entre dedos adyacentes (cápsulas, tejido comprimible 0.62) ---
     for(let f=0;f<3;f++){const Ra=HAND.fingers[f].R,Rb=HAND.fingers[f+1].R;
       for(let i=0;i<3;i++)for(let j=Math.max(0,i-1);j<=Math.min(2,i+1);j++){
@@ -659,7 +662,7 @@ function solveSpec(spec,warm){
   const r2=solveCore(spec,warm?warm.map((v,i)=>i>=29?0:v):null,BOUNDS.lo,hi);
   if(r2.report.ok&&r2.report.thumbOk)return r2;
   // último recurso: sin la condición de «dedos libres por delante del mástil» (solo cuando la forma no se alcanza de otro modo)
-  const spec3=Object.assign({},spec,{noFree:true,usedF:null,noElbow:true,follow:null,regW:REGW_OLD,neutral:spec.neutral.map((v,i)=>i===0?v-28:v)});
+  const spec3=Object.assign({},spec,{noKnuckle:true,noFree:true,usedF:null,noElbow:true,follow:null,regW:REGW_OLD,neutral:spec.neutral.map((v,i)=>i===0?v-28:v)});
   const r3=solveCore(spec3,warm,BOUNDS.lo,BOUNDS.hi);
   if(r3.report.ok&&r3.report.thumbOk)return r3;
   const hi3=BOUNDS.hi.slice();hi3[29]=0;hi3[30]=0;
@@ -667,6 +670,21 @@ function solveSpec(spec,warm){
   return (r4.report.ok&&r4.report.thumbOk)?r4:r;
 }
 function solveChord(ch){return solveSpec(ch.spec);}
+/* Paso de secuencia: primero con la muñeca «anclada» a la posición de la mano (la mano no se desliza mientras los dedos alcanzan las notas de una misma posición);
+   si así no se alcanza alguna nota, se usa la solución general (la mano se desplaza). */
+const REGW_TIGHT=REGW.slice();REGW_TIGHT[0]=0.5;
+function solveStep(spec,warm){
+  const t=solveCore(Object.assign({},spec,{regW:REGW_TIGHT}),warm,BOUNDS.lo,BOUNDS.hi);
+  if(t.report.ok&&t.report.thumbOk)return t;
+  return solveSpec(spec,warm);
+}
+/* Paso atípico: se vuelve a resolver anclando la muñeca a la de un paso vecino (movimiento continuo); null si así no se alcanza */
+const REGW_NEAR=REGW.slice();REGW_NEAR[0]=2;REGW_NEAR[1]=0.5;REGW_NEAR[2]=0.5;
+function solveStepNear(spec,ref){
+  const sp=Object.assign({},spec,{regW:REGW_NEAR,neutral:spec.neutral.map((v,i)=>i<3?ref[i]:v)});
+  const r=solveCore(sp,ref,BOUNDS.lo,BOUNDS.hi);
+  return (r.report.ok&&r.report.thumbOk)?r:null;
+}
 
 /* =====================================================================
    6b. SECUENCIAS NOTA POR NOTA: una pose por nota, con los otros dedos "en espera"
@@ -734,7 +752,7 @@ function stepKey(st){
 }
 
 if(typeof module!=='undefined'&&module.exports)module.exports={
-  CFG,Fb,HAND,BOUNDS,Skeleton,NP,STRINGS,FN,HOVER,
+  CFG,Fb,HAND,BOUNDS,Skeleton,NP,STRINGS,FN,HOVER,solveStep,solveStepNear,
   buildSpec,buildStepSpec,buildSequenceSteps,stepKey,makeEvaluator,makeDet,makeReport,solveLM,solveSpec,solveChord,startPoses
 };
 </script>
@@ -753,13 +771,15 @@ self.onmessage=function(e){
       self.postMessage({id:m.id,done:true,sol,lift});
     }else if(m.type==='seq'){
       let warm=m.warm||null;const S=[];
-      m.items.forEach(it=>{const sol=solveSpec(it.spec,warm);warm=sol.x;S.push(sol);});
+      m.items.forEach(it=>{const sol=solveStep(it.spec,warm);warm=sol.x;S.push(sol);});
       // Suavizado: si un paso cayó en otra solución (la muñeca "salta"), se vuelve a resolver partiendo de su vecino para que el movimiento sea continuo
       const dist=(a,b)=>Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1])+Math.abs(a[2]-b[2])+60*(Math.abs(a[3]-b[3])+Math.abs(a[4]-b[4])+Math.abs(a[5]-b[5]));
       for(let pass=0;pass<2;pass++)for(let i=0;i<S.length;i++)for(const j of [i-1,i+1]){
         if(j<0||j>=S.length)continue;
         const d0=dist(S[i].x,S[j].x);if(d0<14)continue;
-        const c=solveSpec(m.items[i].spec,S[j].x);
+        const n=solveStepNear(m.items[i].spec,S[j].x);
+        if(n&&dist(n.x,S[j].x)<d0){S[i]=n;continue;}
+        const c=solveStep(m.items[i].spec,S[j].x);
         if(c.report.ok&&c.report.thumbOk&&dist(c.x,S[j].x)<d0)S[i]=c;
       }
       S.forEach((sol,i)=>self.postMessage({id:m.id,progress:i,key:m.items[i].key,sol}));
@@ -3934,7 +3954,7 @@ setInterval(()=>{const lv=document.getElementById('pLvl');if(lv)lv.style.width=M
 const NP_LESSONS=new Set(['2.1','4.1','4.2','4.3','4.4','6.2']);
 const NP_PASSES=2;
 function hasPractice(id){return FMGuide.hasGuide(id)||NP_LESSONS.has(id);}
-const NP={on:false,m:null,notes:[],passes:0,pos:0,msg:'',diag:'',root:'',key:''};
+const NOTEP={on:false,m:null,notes:[],passes:0,pos:0,msg:'',diag:'',root:'',key:''};
 function npLesson(){const L=CUR.lessonById(UI.lessonId);return NP_LESSONS.has(L.id)&&L.demo&&L.demo.type==='seq'?L:null;}
 function npRootChoices(L){return L.demo.kind==='pos'?['C','G','D','A','E','B','F#','F','Bb','Eb','Ab','Db']:null;}
 function npNotes(L,rootStr){
@@ -3946,13 +3966,13 @@ function npNotes(L,rootStr){
 }
 function npCur(){
   const L=npLesson();if(!L)return null;
-  if(NP.lesson!==L.id){NP.lesson=L.id;NP.root=L.demo.root;}
-  return {L,notes:npNotes(L,NP.root)};
+  if(NOTEP.lesson!==L.id){NOTEP.lesson=L.id;NOTEP.root=L.demo.root;}
+  return {L,notes:npNotes(L,NOTEP.root)};
 }
 function npLabel(n){return `${micNoteName(n.midi)} · cuerda ${n.s}, traste ${n.fret}`;}
 function npBoard(){
   const c=npCur();if(!c||!c.notes.length)return;
-  const n=c.notes,fr=n.map(x=>x.fret),lo=Math.max(0,Math.min(...fr)-1),hi=Math.max(...fr)+1,cur=NP.on?n[Math.min(NP.pos,n.length-1)]:null;
+  const n=c.notes,fr=n.map(x=>x.fret),lo=Math.max(0,Math.min(...fr)-1),hi=Math.max(...fr)+1,cur=NOTEP.on?n[Math.min(NOTEP.pos,n.length-1)]:null;
   FB2.set({range:[lo,Math.max(hi,lo+4)],markers:n.map(x=>({s:x.s,f:x.fret,cls:cur&&x.s===cur.s&&x.fret===cur.fret?'sel':'src',label:''})),sel:new Map(),locked:false,onPick:()=>{}});
   el('dockBar').innerHTML=cur?`Toca ahora: <b>${esc(npLabel(cur))}</b>`:`${n.length} notas de la secuencia`;
 }
@@ -3966,31 +3986,31 @@ function npDiag(c,note){
   return '';
 }
 function npRender(){const b=document.getElementById('npBox');if(b){b.innerHTML=npHtml();npBind();}npBoard();}
-function npStop(msg){NP.on=false;NP.m=null;if(msg!==undefined)NP.msg=msg;}
+function npStop(msg){NOTEP.on=false;NOTEP.m=null;if(msg!==undefined)NOTEP.msg=msg;}
 function npStartMatcher(){
   const c=npCur();if(!c)return;
   const notes=c.notes;
-  NP.m=new FMListen.Matcher(notes.map(n=>({midis:[n.midi]})),{check:{weakBass:MIC.weak},onStep:(i,r,failed)=>{
+  NOTEP.m=new FMListen.Matcher(notes.map(n=>({midis:[n.midi]})),{check:{weakBass:MIC.weak},onStep:(i,r,failed)=>{
     const nn=notes[i];
-    if(failed){NP.passes=0;NP.diag=npDiag(r.last,nn);NP.msg=`✗ Falló en la nota ${i+1} de ${notes.length} (${micNoteName(nn.midi)}). Empieza otra vez desde la primera.`;mreset(NP.m);NP.pos=0;}
-    else{NP.diag='';
-      if(NP.m.idx>=notes.length){NP.passes++;
-        if(NP.passes>=NP_PASSES){PLAYS.mastered[c.L.id]=true;savePlays();npStop('🎉 ¡Dominado! Secuencia correcta '+NP_PASSES+' veces seguidas. Ya puedes avanzar a la siguiente lección.');NP.pos=0;renderAll();return;}
-        NP.msg=`✓ Pasada limpia ${NP.passes}/${NP_PASSES}. Otra vez desde el principio.`;mreset(NP.m);NP.pos=0;}
-      else{NP.pos=NP.m.idx;NP.msg=`✓ ${micNoteName(nn.midi)}. Siguiente: ${micNoteName(notes[NP.m.idx].midi)} (${notes[NP.m.idx].s}ª cuerda, traste ${notes[NP.m.idx].fret}).`;}}
+    if(failed){NOTEP.passes=0;NOTEP.diag=npDiag(r.last,nn);NOTEP.msg=`✗ Falló en la nota ${i+1} de ${notes.length} (${micNoteName(nn.midi)}). Empieza otra vez desde la primera.`;mreset(NOTEP.m);NOTEP.pos=0;}
+    else{NOTEP.diag='';
+      if(NOTEP.m.idx>=notes.length){NOTEP.passes++;
+        if(NOTEP.passes>=NP_PASSES){PLAYS.mastered[c.L.id]=true;savePlays();npStop('🎉 ¡Dominado! Secuencia correcta '+NP_PASSES+' veces seguidas. Ya puedes avanzar a la siguiente lección.');NOTEP.pos=0;renderAll();return;}
+        NOTEP.msg=`✓ Pasada limpia ${NOTEP.passes}/${NP_PASSES}. Otra vez desde el principio.`;mreset(NOTEP.m);NOTEP.pos=0;}
+      else{NOTEP.pos=NOTEP.m.idx;NOTEP.msg=`✓ ${micNoteName(nn.midi)}. Siguiente: ${micNoteName(notes[NOTEP.m.idx].midi)} (${notes[NOTEP.m.idx].s}ª cuerda, traste ${notes[NOTEP.m.idx].fret}).`;}}
     npRender();
   }});
-  mreset(NP.m);NP.pos=0;
+  mreset(NOTEP.m);NOTEP.pos=0;
 }
 async function npStart(){
-  const c=npCur();if(!c||!c.notes.length){NP.msg='No hay notas para esta secuencia.';npRender();return;}
+  const c=npCur();if(!c||!c.notes.length){NOTEP.msg='No hay notas para esta secuencia.';npRender();return;}
   if(!MIC.l.running){
-    if(!FMListen.Listener.supported()){NP.msg='Este navegador no permite usar el micrófono aquí. Usa Chrome, Edge o Safari actualizados, o activa «sin micrófono» en Opciones.';npRender();return;}
+    if(!FMListen.Listener.supported()){NOTEP.msg='Este navegador no permite usar el micrófono aquí. Usa Chrome, Edge o Safari actualizados, o activa «sin micrófono» en Opciones.';npRender();return;}
     try{AUD.stopAll();MIC.n=0;MIC.hist=[];await MIC.l.start(micPush);}
-    catch(e){NP.msg=(e&&e.name==='NotAllowedError')?'Permiso del micrófono denegado. Actívalo en el navegador y vuelve a intentarlo (o activa «sin micrófono» en Opciones).':'No se pudo abrir el micrófono: '+(e&&e.message||e);MIC.l.stop();NP.on=false;npRender();return;}
+    catch(e){NOTEP.msg=(e&&e.name==='NotAllowedError')?'Permiso del micrófono denegado. Actívalo en el navegador y vuelve a intentarlo (o activa «sin micrófono» en Opciones).':'No se pudo abrir el micrófono: '+(e&&e.message||e);MIC.l.stop();NOTEP.on=false;npRender();return;}
   }
-  PLAY.on=false;NP.passes=0;NP.diag='';NP.on=true;
-  NP.msg=`Toca la primera nota: ${micNoteName(c.notes[0].midi)} (${c.notes[0].s}ª cuerda, traste ${c.notes[0].fret}).`;
+  PLAY.on=false;NOTEP.passes=0;NOTEP.diag='';NOTEP.on=true;
+  NOTEP.msg=`Toca la primera nota: ${micNoteName(c.notes[0].midi)} (${c.notes[0].s}ª cuerda, traste ${c.notes[0].fret}).`;
   npStartMatcher();npRender();
 }
 function npHtml(){
@@ -3998,22 +4018,22 @@ function npHtml(){
   const rc=npRootChoices(c.L),done=!!PLAYS.mastered[c.L.id],n=c.notes;
   return `<h2>Practica tocando ${done?'🎸 dominado':''}</h2>
     <p class="note">Toca las ${n.length} notas en orden, una a una. Debes completar la secuencia ${NP_PASSES} veces seguidas sin fallar; un fallo reinicia la pasada. Hasta dominarlo no se desbloquea la siguiente lección (salvo modo libre u «sin micrófono» en Opciones).</p>
-    ${rc?`<div class="row"><select id="npRoot" aria-label="Tonalidad">${rc.map(k=>`<option value="${k}" ${k===NP.root?'selected':''}>${esc(Theory.nameNote(Theory.parseNote(k),state.lang))}</option>`).join('')}</select></div>`:''}
-    <div class="chips">${n.map((x,i)=>`<button disabled class="${NP.on&&i===NP.pos?'on':''}">${esc(micNoteName(x.midi))}</button>`).join('')}</div>
-    <div class="row"><button id="npStart" class="pri">${NP.on?'⏹ Detener':'🎤 Empezar a tocar'}</button><button id="npHear">🔊 Escuchar ejemplo</button><button id="npHand">🖐 Ver en la mano</button></div>
-    <div class="note">Pasadas limpias: ${NP.passes}/${NP_PASSES}</div>
-    <div id="npMsg" aria-live="polite">${esc(NP.msg)}</div><div class="note" id="npDiag">${esc(NP.diag)}</div>`;
+    ${rc?`<div class="row"><select id="npRoot" aria-label="Tonalidad">${rc.map(k=>`<option value="${k}" ${k===NOTEP.root?'selected':''}>${esc(Theory.nameNote(Theory.parseNote(k),state.lang))}</option>`).join('')}</select></div>`:''}
+    <div class="chips">${n.map((x,i)=>`<button disabled class="${NOTEP.on&&i===NOTEP.pos?'on':''}">${esc(micNoteName(x.midi))}</button>`).join('')}</div>
+    <div class="row"><button id="npStart" class="pri">${NOTEP.on?'⏹ Detener':'🎤 Empezar a tocar'}</button><button id="npHear">🔊 Escuchar ejemplo</button><button id="npHand">🖐 Ver en la mano</button></div>
+    <div class="note">Pasadas limpias: ${NOTEP.passes}/${NP_PASSES}</div>
+    <div id="npMsg" aria-live="polite">${esc(NOTEP.msg)}</div><div class="note" id="npDiag">${esc(NOTEP.diag)}</div>`;
 }
 function npBind(){
   const r=document.getElementById('npBox');if(!r)return;
-  const rs=r.querySelector('#npRoot');if(rs)rs.addEventListener('change',e=>{NP.root=e.target.value;npStop('');NP.passes=0;renderLesson();npBoard();});
-  r.querySelector('#npStart').addEventListener('click',()=>{if(NP.on){npStop('Detenido.');npRender();}else npStart();});
+  const rs=r.querySelector('#npRoot');if(rs)rs.addEventListener('change',e=>{NOTEP.root=e.target.value;npStop('');NOTEP.passes=0;renderLesson();npBoard();});
+  r.querySelector('#npStart').addEventListener('click',()=>{if(NOTEP.on){npStop('Detenido.');npRender();}else npStart();});
   r.querySelector('#npHear').addEventListener('click',()=>{
     const c=npCur();if(!c)return;
     if(!UI.sound){flash('El sonido está desactivado (Opciones).');return;}
     try{AUD.ensure();AUD.stopAll();const t=AUD.ctx.currentTime+0.1,gap=0.55;
       c.notes.forEach((n,i)=>AUD.strum([n.midi],t+i*gap,0.75,'down',0));
-      NP.deaf=performance.now()+c.notes.length*gap*1000+1200;if(NP.m)mreset(NP.m);NP.pos=0;
+      NOTEP.deaf=performance.now()+c.notes.length*gap*1000+1200;if(NOTEP.m)mreset(NOTEP.m);NOTEP.pos=0;
     }catch(e){}
   });
   r.querySelector('#npHand').addEventListener('click',()=>{const L=npLesson();if(L)runDemo(L.demo);});
@@ -4243,7 +4263,7 @@ function bindGuidePanel(T,L){
 /* ---------- micrófono (Etapa 9): detección de la nota que suena + calibración ---------- */
 const MIC={l:new FMListen.Listener(),ring:new Float32Array(16384),n:0,sr:44100,weak:false,err:'',last:null,hist:[],cal:null,calMsg:'',calStr:5};
 try{const v=parseFloat(localStorage.getItem('fm_a4'));if(v>400&&v<480)FMListen.setA4(v);}catch(_){}
-function micPush(c,sr){const now=performance.now();if(PLAY.on&&PLAY.m&&now>PLAY.deaf)PLAY.m.push(c,sr);else if(NP.on&&NP.m&&now>(NP.deaf||0))NP.m.push(c,sr);const R=MIC.ring.length;MIC.sr=sr;for(let i=0;i<c.length;i++)MIC.ring[(MIC.n+i)%R]=c[i];MIC.n+=c.length;}
+function micPush(c,sr){const now=performance.now();if(PLAY.on&&PLAY.m&&now>PLAY.deaf)PLAY.m.push(c,sr);else if(NOTEP.on&&NOTEP.m&&now>(NOTEP.deaf||0))NOTEP.m.push(c,sr);const R=MIC.ring.length;MIC.sr=sr;for(let i=0;i<c.length;i++)MIC.ring[(MIC.n+i)%R]=c[i];MIC.n+=c.length;}
 function micWindow(len){const R=MIC.ring.length,L=Math.min(len,MIC.n,R),o=new Float32Array(L);for(let i=0;i<L;i++)o[i]=MIC.ring[(MIC.n-L+i)%R];return o;}
 const PCN=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 function micNoteName(midi){return Theory.nameNote(Theory.parseNote(PCN[((midi%12)+12)%12]),state.lang)+(Math.floor(midi/12)-1);}
@@ -4346,7 +4366,7 @@ function renderLesson(){
   T.querySelector('#optSound').addEventListener('change',e=>{UI.sound=e.target.checked;});
   T.querySelector('#bReset').addEventListener('click',()=>{
     if(!UI.resetArmed){UI.resetArmed=true;renderLesson();return;}
-    PROG=CUR.newProgress();saveProgress();PLAYS={mastered:{},skip:PLAYS.skip};savePlays();PLAY.key='';playStop('');npStop('');NP.passes=0;UI.resetArmed=false;UI.lessonId='0.1';UI.level=0;UI.session=null;renderAll();
+    PROG=CUR.newProgress();saveProgress();PLAYS={mastered:{},skip:PLAYS.skip};savePlays();PLAY.key='';playStop('');npStop('');NOTEP.passes=0;UI.resetArmed=false;UI.lessonId='0.1';UI.level=0;UI.session=null;renderAll();
   });
 }
 function showLessonBoard(){
@@ -4515,7 +4535,7 @@ function renderAll(){
   if(UI.tab==='practice')renderPractice();
   if(UI.tab==='lesson')showLessonBoard();
 }
-window.__fm.audio=AUD;window.__fm.FMGuide=FMGuide;window.__fm.mic=MIC;window.__fm.FMListen=FMListen;window.__fm.FMAudio=FMAudio;window.__fm.play={NP,PLAY,get PLAYS(){return PLAYS;},lessonUnlocked};window.__fm.ui={UI,CUR,get prog(){return PROG;},FB2,answer,startSession,selectLesson,setTab,state,CHORDS,GH};
+window.__fm.audio=AUD;window.__fm.FMGuide=FMGuide;window.__fm.mic=MIC;window.__fm.FMListen=FMListen;window.__fm.FMAudio=FMAudio;window.__fm.seq={SEQ,stepKey,specKey,buildStepSpec};window.__fm.play={NP:NOTEP,PLAY,get PLAYS(){return PLAYS;},lessonUnlocked};window.__fm.ui={UI,CUR,get prog(){return PROG;},FB2,answer,startSession,selectLesson,setTab,state,CHORDS,GH};
 renderAll();setTab('lesson');
 
 /* Arranque: valida digitaciones, resuelve las 6 posturas y muestra la primera */
