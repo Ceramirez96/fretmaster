@@ -389,7 +389,7 @@ function segDist(p1,q1,p2,q2){
       Minimiza a la vez: contacto, colisiones, naturalidad y movimiento innecesario.
       Los límites articulares son cajas del optimizador (no se recortan al final).
    ===================================================================== */
-const WGT={contact:10,orient:6,thumbXY:2.5,thumbZ:5,col:8,couple:2,palmBack:8};
+const WGT={free:6,contact:10,orient:6,thumbXY:2.5,thumbZ:5,col:8,couple:2,palmBack:8};
 const TS=[1/3,2/3,1];
 const REGW=(()=>{const w=new Array(NP).fill(1);
   for(let i=0;i<3;i++)w[i]=0.03;for(let i=3;i<6;i++)w[i]=3;w[6]=2;w[7]=2;
@@ -463,6 +463,10 @@ function makeEvaluator(spec,sk){
         if(det)det.contacts.push({f:c.f,kind:'barre',err:Math.max(Math.hypot(e1[0],e1[1],e1[2]),Math.hypot(e2[0],e2[1],e2[2]),Math.hypot(e3[0],e3[1],e3[2])),tip:P.clone()});
       }
     }
+    // --- dedos libres: descansan por delante del diapasón (nunca detrás del mástil) ---
+    {const used=spec.noFree?new Set([0,1,2,3]):(spec.usedF||(spec.usedF=new Set(spec.contacts.map(c=>c.f))));
+      for(let f=0;f<4;f++){if(used.has(f))continue;
+        r.push(WGT.free*Math.max(0,8-FP[f][3].z),WGT.free*Math.max(0,6-FP[f][2].z),WGT.free*Math.max(0,3-FP[f][1].z));}}
     // --- apoyo del pulgar detrás del mástil ---
     {
       const ts=spec.thumb;P.copy(TP[3]);
@@ -632,7 +636,14 @@ function solveSpec(spec,warm){
   if(r.report.ok&&r.report.thumbOk)return r;
   const hi=BOUNDS.hi.slice();hi[29]=0;hi[30]=0;
   const r2=solveCore(spec,warm?warm.map((v,i)=>i>=29?0:v):null,BOUNDS.lo,hi);
-  return (r2.report.ok&&r2.report.thumbOk)?r2:r;
+  if(r2.report.ok&&r2.report.thumbOk)return r2;
+  // último recurso: sin la condición de «dedos libres por delante del mástil» (solo cuando la forma no se alcanza de otro modo)
+  const spec3=Object.assign({},spec,{noFree:true,usedF:null});
+  const r3=solveCore(spec3,warm,BOUNDS.lo,BOUNDS.hi);
+  if(r3.report.ok&&r3.report.thumbOk)return r3;
+  const hi3=BOUNDS.hi.slice();hi3[29]=0;hi3[30]=0;
+  const r4=solveCore(spec3,warm?warm.map((v,i)=>i>=29?0:v):null,BOUNDS.lo,hi3);
+  return (r4.report.ok&&r4.report.thumbOk)?r4:r;
 }
 function solveChord(ch){return solveSpec(ch.spec);}
 
