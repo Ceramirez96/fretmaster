@@ -136,6 +136,34 @@ input[type=range]{width:100%}
 #seqTbl tr{cursor:pointer}#seqTbl tr.cur td{background:#1b2740}
 #seqTbl td:first-child{width:auto}
 #seqMsg{font-size:12px;margin-top:6px;min-height:16px}
+
+/* ---- Barras de desplazamiento modernas y traslúcidas ---- */
+*{scrollbar-width:thin;scrollbar-color:rgba(150,170,200,.35) transparent}
+::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(150,170,200,.28);border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:rgba(76,194,255,.55);background-clip:padding-box;border:2px solid transparent}
+#levels{scrollbar-width:none}#levels::-webkit-scrollbar{display:none}
+/* Deslizador del render: recorre el mástil de izquierda a derecha */
+#panBar{position:absolute;left:12px;right:12px;bottom:6px;height:12px;border-radius:12px;background:rgba(255,255,255,.07);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.08);touch-action:none;cursor:pointer;z-index:3;outline:none}
+#panBar::before{content:'';position:absolute;left:0;right:0;top:-12px;bottom:-4px}
+#panThumb{position:absolute;top:1px;bottom:1px;left:0;min-width:34px;border-radius:12px;background:rgba(76,194,255,.42);box-shadow:0 0 0 1px rgba(76,194,255,.35) inset;transition:background .15s}
+#panBar:hover #panThumb,#panBar.drag #panThumb,#panBar:focus-visible #panThumb{background:rgba(76,194,255,.75)}
+#viewbar{bottom:26px}
+body:not(.hand-on) #panBar{display:none}
+/* ---- Menú lateral ---- */
+#menuBtn,#tourBtn{flex:none;width:40px;height:40px;padding:0;border-radius:50%;font-size:18px;line-height:1}
+#menuBtn{display:none}
+#scrim{display:none}
+#tabs .sub{display:none}
+/* ---- Guía (tour) ---- */
+#tourLayer{position:fixed;inset:0;z-index:200;display:none}
+#tourLayer.on{display:block}
+#tourSpot{position:fixed;border-radius:12px;box-shadow:0 0 0 9999px rgba(4,8,16,.72);border:2px solid var(--acc);transition:all .25s ease;pointer-events:none}
+#tourCard{position:fixed;width:min(340px,calc(100vw - 24px));background:#1a2230;border:1px solid #33425c;border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.5);z-index:201}
+#tourCard h3{margin:0 0 4px;font-size:15px}#tourCard p{margin:0 0 10px;color:#cdd6e6;font-size:13.5px;line-height:1.45}
+#tourCard .tr{display:flex;gap:6px;align-items:center}#tourCard .tr .cnt{flex:1;color:var(--mut);font-size:12px}
+#tourCard button{padding:6px 12px}
+#tourCard button.pri{background:var(--acc);color:#04121c;border-color:var(--acc)}
 /* ---- Móvil / tableta pequeña (vertical) ---- */
 @media (max-width:640px),(max-width:820px) and (orientation:portrait){
   #top{gap:8px;padding:0 8px;padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right))}
@@ -144,7 +172,7 @@ input[type=range]{width:100%}
   #app{flex-direction:column}
   #left{flex:none;width:100%}
   #view{flex:none;height:30dvh;min-height:150px}
-  body[data-tab=hand] #view{height:46dvh}
+  body[data-tab=hand] #view{height:42dvh}
   body[data-tab=practice] #view{display:none}body[data-tab=rhythm] #view{display:none}
   #dock{padding:6px 8px 8px}
   #fbHost svg{max-height:32dvh;max-width:100%;margin:0 auto}
@@ -153,8 +181,32 @@ input[type=range]{width:100%}
   h1{font-size:19px}.qprompt{font-size:17px}
   #overlay{left:8px;top:8px;font-size:12px;padding:5px 9px;max-width:90%}
   #viewbar{left:8px;bottom:8px;right:8px}
-  #zoomBar{top:8px;right:8px;transform:none;flex-direction:row}
-  #zoomBar button{width:44px;height:44px;font-size:20px}
+  #zoomBar{top:8px;right:8px;transform:none;flex-direction:row;gap:4px}
+  /* menú lateral deslizable */
+  #menuBtn{display:inline-flex;align-items:center;justify-content:center}
+  #tabs{position:fixed;left:0;top:0;bottom:0;width:min(84vw,330px);margin:0;padding:calc(14px + env(safe-area-inset-top)) 12px 18px;flex-direction:column;gap:6px;z-index:90;background:var(--panel);border-right:1px solid var(--line);box-shadow:8px 0 30px rgba(0,0,0,.45);overflow-y:auto;transform:translateX(-105%);visibility:hidden;transition:transform .26s ease,visibility 0s linear .26s}
+  body.menu-open #tabs{transform:none;visibility:visible;transition:transform .26s ease}
+  #tabs::before{content:'Menú';font-weight:700;font-size:16px;margin:0 4px 6px;color:var(--mut)}
+  #tabs>button{flex:none;text-align:left;padding:12px 14px;font-size:15px;position:relative}
+  #tabs>button::after{content:'▾';position:absolute;right:14px;opacity:.6}
+  #tabs>button.open::after{content:'▴'}
+  #tabs .sub{display:none;flex-direction:column;gap:4px;margin:0 0 6px 12px;padding-left:10px;border-left:2px solid var(--line)}
+  #tabs .sub.open{display:flex}
+  #tabs .sub button{text-align:left;padding:10px 12px;font-size:14px;background:transparent;border-color:transparent}
+  #tabs .sub button:hover,#tabs .sub button.on{background:#1b2740;border-color:var(--line)}
+  #scrim{display:block;position:fixed;inset:0;background:rgba(4,8,16,.55);z-index:80;opacity:0;visibility:hidden;transition:opacity .2s,visibility 0s linear .2s}
+  body.menu-open #scrim{opacity:1;visibility:visible;transition:opacity .2s}
+  #handMode{display:none}
+  /* en Lección, con la mano 3D abierta no se repite el diapasón 2D: se gana espacio */
+  body.hand-on[data-tab=lesson] #dock{display:none}
+  body.hand-on[data-tab=lesson] #view{height:40dvh}
+  /* botones de vista compactos */
+  #viewbar{gap:4px;flex-wrap:nowrap}
+  #viewbar button,body #viewbar button{min-height:30px;height:30px;padding:2px 8px;font-size:12px;border-radius:8px;white-space:nowrap}
+  #viewbar button{position:relative}#viewbar button::after,#zoomBar button::after{content:'';position:absolute;left:0;right:0;top:-7px;bottom:-7px}
+  #zoomBar button{position:relative}
+  #zoomBar button{width:36px;height:36px;min-height:36px;font-size:17px}
+  #panBar{height:10px;bottom:5px}#viewbar{bottom:24px}
   #seqTbl{max-height:150px}
 }
 /* ---- Móvil en horizontal ---- */
@@ -175,7 +227,7 @@ input[type=range]{width:100%}
   button,select{min-height:44px}
   #levels button{min-height:44px}
   .chips button{min-height:44px}.lsn{min-height:48px}
-  #viewbar button{min-height:44px;padding:6px 12px}
+  #viewbar button{min-height:36px;padding:4px 10px}
   input[type=checkbox]{width:22px;height:22px;flex:none}
   input[type=range]{min-height:44px}
   select,input{font-size:16px}
@@ -189,12 +241,16 @@ input[type=range]{width:100%}
 <body>
 <a class="skip" href="#panel">Saltar al contenido</a>
 <header id="top">
+  <button id="menuBtn" aria-label="Abrir el menú" aria-expanded="false" aria-controls="tabs">☰</button>
   <div class="brand">🎸 Fretmaster</div>
   <nav id="levels" aria-label="Niveles"></nav>
   <button id="langBtn" title="Cambiar la notación de las notas">Do-Re-Mi</button>
+  <button id="tourBtn" aria-label="Guía rápida: para qué sirve cada opción" title="Guía rápida">?</button>
   <div id="topInfo"></div>
 </header>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="scrim"></div>
+<div id="tourLayer" role="dialog" aria-modal="true" aria-label="Guía rápida"><div id="tourSpot"></div><div id="tourCard"><h3 id="tourT"></h3><p id="tourP"></p><div class="tr"><span class="cnt" id="tourC"></span><button id="tourSkip">Cerrar</button><button id="tourPrev">Anterior</button><button id="tourNext" class="pri">Siguiente</button></div></div></div>
 <div id="app">
   <div id="left">
   <div id="view">
@@ -213,6 +269,7 @@ input[type=range]{width:100%}
       <button id="bZoomOut" aria-label="Alejar" title="Alejar">－</button>
       <button id="bZoomReset" aria-label="Restablecer vista" title="Restablecer zoom y posición">⟲</button>
     </div>
+    <div id="panBar" role="scrollbar" aria-orientation="horizontal" aria-label="Desplazar la vista a lo largo del mástil" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"><div id="panThumb"></div></div>
   </div>
   <div id="dock" hidden>
     <div id="dockBar"></div>
@@ -1611,7 +1668,16 @@ class Engine{
     // pulsar suave = más oscuro; pulsar fuerte = más brillante
     let out=g;if(this.guitar){const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=Math.min(10000,f*4+1500+v*3800);lp.Q.value=0.4;src.connect(lp);lp.connect(g);}
     else src.connect(g);
-    g.connect(this.guitar||this.master);src.start(t);return src;
+    g.connect(this.guitar||this.master);src.start(t);
+    const rec={src,g};(this._live||(this._live=new Set())).add(rec);src.onended=()=>{this._live.delete(rec);};
+    return src;
+  }
+  /* Corta al instante (con un fundido de ~30 ms, sin clic) todas las notas que suenan o están programadas. */
+  killNotes(){
+    if(!this._live||!this.ctx)return;
+    const t=this.ctx.currentTime;
+    this._live.forEach(r=>{try{r.g.gain.cancelScheduledValues(t);r.g.gain.setValueAtTime(r.g.gain.value,t);r.g.gain.linearRampToValueAtTime(0,t+0.03);r.src.stop(t+0.04);}catch(e){}});
+    this._live.clear();
   }
   strum(midis,when,vel,dir,spread){
     if(!this.ensure())return;
@@ -1671,7 +1737,7 @@ class Engine{
     const x=(this.ctx.currentTime-b.start)*b.bpm/60;if(x<0)return {chord:0,beat:-1};
     const beatIdx=Math.floor(x);return {chord:Math.floor(beatIdx/b.bpc)%b.nchords,beat:beatIdx%b.bpc,loop:Math.floor(x/(b.bpc*b.nchords))};
   }
-  stopAll(){this.stopMetronome();this.stopBacking();}
+  stopAll(){this.stopMetronome();this.stopBacking();this.killNotes();}
 }
 return {TUNING,midiFreq,pluck,detectPitch,shapeMidis,clickEvents,PROGRESSIONS,progById,progressionChords,backingEvents,loopSeconds,Engine};
 });
@@ -4206,12 +4272,11 @@ function ellipsoid(sx,sy,sz,px,py,pz,rz){
 function attachMeshes(sk){
   // palma: más gruesa y con el ancho de la línea de nudillos (de −34 a +36 mm); antes era un disco demasiado plano y ancho
   sk.palm.add(new THREE.Mesh(loft([
-    {y:-2,hw:28,ht:15,cz:0,n:2.3},{y:15,hw:34,ht:17,cz:1.5,n:2.4},{y:40,hw:38,ht:16.5,cz:2,cx:1,n:2.5},
-    {y:65,hw:38,ht:15,cz:2.2,cx:1.5,n:2.6},{y:86,hw:36.5,ht:12.5,cz:2,cx:2,n:2.7}],24),SKIN));
-  // relleno entre nudillos (membrana interdigital): une los dedos a la palma sin dejar «salchichas» sueltas
-  const mc=HAND.fingers.map(F=>F.mcp);
-  for(let i=0;i<3;i++){const a=mc[i],b=mc[i+1];
-    sk.palm.add(ellipsoid(Math.abs(a[0]-b[0])/2+5,9,7.4,(a[0]+b[0])/2,Math.min(a[1],b[1])-3,0.5,0));}
+    {y:-2,hw:28,ht:15,cz:0,n:2.1},{y:15,hw:34,ht:17,cz:1.5,n:2.15},{y:40,hw:38,ht:16.5,cz:2,cx:1,n:2.2},
+    {y:65,hw:38,ht:15,cz:2.2,cx:1.5,n:2.25},{y:86,hw:36.5,ht:12.5,cz:2,cx:2,n:2.3}],24),SKIN));
+  // membrana interdigital: 3 rellenos que SIGUEN a las falanges proximales de cada par de dedos (ver updateWebs),
+  // así la palma no se deforma ni deja huecos cuando los dedos se abren, se cierran o se flexionan
+  sk.webs=[0,1,2].map(i=>{const m=ellipsoid(1,1,1,0,0,0,0);m.userData.pair=i;sk.palm.add(m);return m;});
   sk.palm.add(ellipsoid(16,23,7.5,23,22,5,-0.55));   // eminencia tenar
   // metacarpianos del anular y del meñique: giran con el arco palmar y rellenan la unión con la palma
   sk.arch[0].add(ellipsoid(9.5,43,8.2,-1.5,42,0.5,0));
@@ -4320,7 +4385,22 @@ for(let s=1;s<=6;s++){
   sp.position.set(-18,Fb.stringY(s,0),2);scene.add(sp);strLabels[s]=sp;
 }
 
+const _wv=[new THREE.Vector3(),new THREE.Vector3(),new THREE.Vector3(),new THREE.Vector3()],_wq=new THREE.Quaternion(),_wX=new THREE.Vector3(1,0,0);
+function updateWebs(sk){
+  if(!sk.webs)return;
+  for(let i=0;i<3;i++){
+    const A=sk.fingers[i],B=sk.fingers[i+1],m=sk.webs[i];
+    A.mcp.getWorldPosition(_wv[0]);A.pip.getWorldPosition(_wv[1]);B.mcp.getWorldPosition(_wv[2]);B.pip.getWorldPosition(_wv[3]);
+    const pa=_wv[0].lerp(_wv[1],0.12),pb=_wv[2].lerp(_wv[3],0.12);   // punto cerca del nudillo de cada falange proximal
+    sk.palm.worldToLocal(pa);sk.palm.worldToLocal(pb);
+    const d=pa.distanceTo(pb),R=(A.def.R[0]+B.def.R[0])/2;
+    m.position.copy(pa).add(pb).multiplyScalar(0.5);
+    _wq.setFromUnitVectors(_wX,pb.sub(pa).normalize());m.quaternion.copy(_wq);
+    m.scale.set(d/2+R*0.1,R*0.55,R*0.42);
+  }
+}
 const disp=new Skeleton();attachMeshes(disp);scene.add(disp.forearm);
+{const _ap=disp.apply.bind(disp);disp.apply=x=>{_ap(x);updateWebs(disp);};}
 disp.forearm.visible=false; // se muestra cuando las posturas estén calculadas
 
 const camera=new THREE.OrthographicCamera(-1,1,1,-1,1,4000);
@@ -4337,6 +4417,7 @@ function updateCamera(){
     CAM.target.y+CAM.dist*Math.sin(CAM.el*D2R),
     CAM.target.z+CAM.dist*Math.cos(CAM.az*D2R)*ce);
   camera.up.set(0,1,0);camera.lookAt(CAM.target);camera.updateMatrixWorld(true);
+  try{panSync();}catch(_){}
 }
 const camHalfH=()=>{const w=view.clientWidth||800,h=view.clientHeight||600;return CAM.half*Math.max(1,150/((w/h)*105));};
 function clampTarget(){CAM.target.x=clamp(CAM.target.x,-80,CFG.neckLen+60);CAM.target.y=clamp(CAM.target.y,-120,70);CAM.target.z=clamp(CAM.target.z,-60,60);}
@@ -4686,6 +4767,7 @@ function stepAnim(dt){
 function goTo(i){
   if(!state.solved)return;
   if(state.anim){state.pending=i;return;}
+  try{AUD.killNotes();}catch(_){}                // el acorde anterior deja de sonar al cambiar
   if(state.mode==='seq'){                       // salir de la secuencia hacia el acorde i
     const to=CHORDS[i];
     seqStop();state.mode='chord';state.idx=i;showChord(i);
@@ -4809,7 +4891,7 @@ function genCaged(rootS,form,oct){
 }
 el('bStrum').addEventListener('click',()=>{
   const ch=CHORDS[state.idx];if(!ch||!ch.shape)return;
-  try{AUD.strum(FMAudio.shapeMidis(ch.shape),undefined,0.8,'down');}catch(e){}
+  try{AUD.killNotes();AUD.strum(FMAudio.shapeMidis(ch.shape),undefined,0.8,'down');}catch(e){}
 });
 el('bGen').addEventListener('click',()=>genCaged(el('tRoot').value,el('tForm').value,+el('tPos').value));
 /* formas de acordes con séptima/extensiones: Theory.findVoicings (raíz en el bajo, digitación validada) */
@@ -4852,7 +4934,20 @@ function genVoicing(rootS,suf,idx){
 }
 function omitPcs(root,suf){const ns=Theory.chordNotes(root,suf);const i=ns.findIndex((n,k)=>Theory.CHORDS[suf].iv[k].semis===7);return ns.length>=4&&i>=0?[Theory.pc(ns[i])]:[];}
 el('bVoice').addEventListener('click',()=>genVoicing(el('tRoot').value,el('vSuf').value,+el('vIdx').value));
-function setHandMode(m){
+/* Detiene todo lo que esté sonando o reproduciéndose: notas, metrónomo, acompañamientos, secuencia/acorde en marcha, demos guiadas,
+   prácticas con micrófono. Se llama al cambiar de pestaña, de modo o de lección, para que nada del contexto anterior siga activo. */
+function stopEverything(){
+  try{AUD.stopAll();}catch(_){}
+  try{seqStop();}catch(_){}
+  try{if(state.playing){state.playing=false;el('bPlay').textContent='▶ Reproducir';}}catch(_){}
+  try{guideHandStop('');}catch(_){}
+  try{playStop('');npStop('');}catch(_){}
+  try{if(MIC.l&&MIC.l.running&&!(typeof RHY!=='undefined'&&RHY.on))MIC.l.stop();}catch(_){}
+  invalidate();
+}
+function setHandMode(m,quiet){
+  if(!quiet&&UI.handMode!==m)stopEverything();
+  UI.handMode=m;
   el('hmChord').hidden=m!=='chord';el('hmSeq').hidden=m!=='seq';
   document.querySelectorAll('#handMode button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
 }
@@ -5073,12 +5168,12 @@ function stepSeq(dt){
   const c=m>0.5?nx:i;if(c!==SEQ.cur)seqHighlight(c,true);
 }
 el('sBpm').addEventListener('input',e=>{SEQ.bpm=+e.target.value;el('bpmV').textContent=e.target.value;});
-el('bSeqPrep').addEventListener('click',seqPrepare);
-el('bSeqGo').addEventListener('click',()=>{SEQ.autoplay=true;seqPrepare();});
+el('bSeqPrep').addEventListener('click',()=>{try{AUD.killNotes();}catch(_){}seqPrepare();});
+el('bSeqGo').addEventListener('click',()=>{try{AUD.killNotes();}catch(_){}SEQ.autoplay=true;seqPrepare();});
 el('bSeqPlay').addEventListener('click',()=>{
   if(!SEQ.ready)return;
   if(state.mode!=='seq')return;
-  SEQ.playing=!SEQ.playing;SEQ.intro=null;
+  SEQ.playing=!SEQ.playing;SEQ.intro=null;if(!SEQ.playing){try{AUD.killNotes();}catch(_){}}
   el('bSeqPlay').textContent=SEQ.playing?'⏸ Pausar':'▶ Tocar';
 });
 
@@ -5138,7 +5233,7 @@ function loadProgress(){
 }
 function saveProgress(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(PROG));}catch(e){}}
 let PROG=loadProgress();
-const UI={level:0,lessonId:'0.1',tab:'lesson',session:null,sound:true,resetArmed:false,audio:{bpm:80,beats:4,sub:1,prog:'blues12',key:'A',bbpm:80}};
+const UI={handMode:'chord',level:0,lessonId:'0.1',tab:'lesson',session:null,sound:true,resetArmed:false,audio:{bpm:80,beats:4,sub:1,prog:'blues12',key:'A',bbpm:80}};
 {const nx=CUR.nextLesson(PROG);if(nx){UI.lessonId=nx.id;UI.level=nx.level;}}
 function esc(t){return String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 const fmtMs=ms=>(ms/1000).toFixed(1).replace('.',',')+' s';
@@ -5150,7 +5245,7 @@ function playMidi(m){if(!UI.sound)return;try{AUD.pluck(m);}catch(e){}}
 function playQuestionAudio(au){
   if(!au||!UI.sound)return;
   try{
-    AUD.ensure();const t=AUD.ctx.currentTime+0.05;
+    AUD.ensure();AUD.killNotes();const t=AUD.ctx.currentTime+0.05;
     if(au.mode==='chord'){AUD.strum(au.midis,t,0.7,'down',0.03);AUD.strum(au.midis,t+1.6,0.7,'down',0.03);}
     else if(au.mode==='prog')au.chords.forEach((m,i)=>AUD.strum(m,t+i*1.3,0.7,'down',0.03));
     else au.midis.forEach((m,i)=>AUD.pluck(m,t+i*0.9,0.8,1.6));
@@ -5248,6 +5343,7 @@ function applyMeshHide(){
 el('bMeshHide').addEventListener('click',()=>{UI.noHand=!UI.noHand;applyMeshHide();});
 try{UI.noHand=localStorage.getItem('fm_nohand')==='1';}catch(_){UI.noHand=false;}
 function setTab(t){
+  if(UI.tab&&UI.tab!==t)stopEverything();
   UI.tab=t;document.body.dataset.tab=t;
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
   el('tabLesson').hidden=t!=='lesson';el('tabPractice').hidden=t!=='practice';el('tabHand').hidden=t!=='hand';el('tabRhythm').hidden=t!=='rhythm';
@@ -5285,7 +5381,7 @@ function selectLesson(id,tab){
     else flash('🔒 Falta tocar «'+prev.es+'» con el micrófono: dominar sus acordes y su secuencia (o activa «sin micrófono» / modo libre en Opciones).');
     return;
   }
-  UI.lessonId=id;UI.level=CUR.lessonById(id).level;UI.session=null;UI.resetArmed=false;UI.handOn=false;if(typeof guideHandStop==='function')guideHandStop('');npStop('');playStop('');
+  UI.lessonId=id;UI.level=CUR.lessonById(id).level;UI.session=null;UI.resetArmed=false;UI.handOn=false;stopEverything();
   renderAll();setTab(tab||'lesson');
 }
 let flashT=0;
@@ -5300,7 +5396,7 @@ function statLine(id){
   return pct(s.acc)+' · '+fmtMs(s.medMs);
 }
 function lessonList(){
-  let h='<h2>Lecciones del nivel '+UI.level+'</h2>';
+  let h='<h2 id="lsnList">Lecciones del nivel '+UI.level+'</h2>';
   CUR.LESSONS.filter(l=>l.level===UI.level).forEach(l=>{
     const un=lessonUnlocked(l.id),m=CUR.lessonStats(PROG,l.id).mastered,hg=hasPractice(l.id),pl=hg?(PLAYS.mastered[l.id]?' · 🎸 tocado':' · falta tocar'):'';
     h+=`<button class="lsn ${un?'':'lock'} ${l.id===UI.lessonId?'cur':''}" data-id="${l.id}"><span>${m?(hg&&!PLAYS.mastered[l.id]?'🟡':'✅'):(un?'🔓':'🔒')}</span><span>${l.id} · ${esc(l.es)}</span><small>${statLine(l.id)}${pl}</small></button>`;
@@ -6038,7 +6134,7 @@ async function guideHand(mode){
   const L=CUR.lessonById(UI.lessonId);if(!FMGuide.hasGuide(L.id))return;
   if(NO_GL){guideHandSay('Tu navegador no permite gráficos 3D: la guía sigue funcionando en el diapasón.');return;}
   if(!state.solved){guideHandSay('La mano aún se está calculando; inténtalo en unos segundos.');return;}
-  guideHandStop('');const token=GH.token;showHand();setHandMode('chord');
+  guideHandStop('');const token=GH.token;showHand();setHandMode('chord',true);
   guideHandSay('Calculando la posición de la mano…');
   const r=await guideHandReady(L,token);if(!r||token!==GH.token)return;
   const {g,res}=r,G=UI.guide,changed=GH.exclude.size>0&&res.slots.length>0;
@@ -6231,7 +6327,7 @@ function renderLesson(){
   if(L.tool==='thirds')h+='<div id="thBox">'+thHtml()+'</div>';
   if(L.tool&&L.tool.startsWith('hm-'))h+='<div id="hmBox">'+hmHtml(L.tool.slice(3))+'</div>';
   h+=micPanelHtml();
-  h+=`<h2>Opciones</h2><label><input type="checkbox" id="optFree" ${PROG.free?'checked':''}> Modo libre (sin bloqueos)</label>
+  h+=`<h2 id="optBox">Opciones</h2><label><input type="checkbox" id="optFree" ${PROG.free?'checked':''}> Modo libre (sin bloqueos)</label>
       <label><input type="checkbox" id="optSkipPlay" ${PLAYS.skip?'checked':''}> No tengo micrófono: no exigir tocar para avanzar</label>
       <label><input type="checkbox" id="optSound" ${UI.sound?'checked':''}> Sonido</label>
       <button id="bReset" style="margin-top:6px">${UI.resetArmed?'¿Seguro? Pulsa de nuevo para borrar el progreso':'Reiniciar progreso'}</button>`;
@@ -6265,7 +6361,7 @@ function showLessonBoard(){
 function runDemo(d){
   if(!d||!state.solved)return;
   const usesHand=['chord','voicing','caged','seq'].includes(d.type);
-  if(usesHand&&!NO_GL){showHand();setHandMode(d.type==='seq'?'seq':'chord');}
+  if(usesHand&&!NO_GL){showHand();setHandMode(d.type==='seq'?'seq':'chord',true);}
   if(d.type==='chord'){const i=CHORDS.findIndex(c=>c.id===d.id);if(i>=0)goTo(i);}
   else if(d.type==='voicing'){
     el('tRoot').value=d.root;el('vSuf').value=d.suffix;el('vIdx').value=String(d.idx||0);
@@ -6417,7 +6513,129 @@ function renderAll(){
   if(UI.tab==='practice')renderPractice();
   if(UI.tab==='lesson')showLessonBoard();
 }
-Object.assign(window.__fm,{CAM,disp,camera,canvas,THREE,SEQ,state,UI});window.__fm.audio=AUD;window.__fm.FMGuide=FMGuide;window.__fm.mic=MIC;window.__fm.FMListen=FMListen;window.__fm.FMAudio=FMAudio;window.__fm.seq={SEQ,stepKey,specKey,buildStepSpec};window.__fm.rhy={RHY,RT};window.__fm.play={NP:NOTEP,PLAY,get PLAYS(){return PLAYS;},lessonUnlocked};window.__fm.ui={UI,CUR,get prog(){return PROG;},FB2,answer,startSession,selectLesson,setTab,state,CHORDS,GH};
+Object.assign(window.__fm,{CAM,disp,camera,canvas,THREE,SEQ,state,UI,scene,neck,updateCamera,invalidate});window.__fm.audio=AUD;window.__fm.FMGuide=FMGuide;window.__fm.mic=MIC;window.__fm.FMListen=FMListen;window.__fm.FMAudio=FMAudio;window.__fm.seq={SEQ,stepKey,specKey,buildStepSpec};window.__fm.rhy={RHY,RT};window.__fm.play={NP:NOTEP,PLAY,get PLAYS(){return PLAYS;},lessonUnlocked};window.__fm.ui={UI,CUR,get prog(){return PROG;},FB2,answer,startSession,selectLesson,setTab,state,CHORDS,GH};
+/* =====================================================================
+   Menú lateral deslizable (móvil), deslizador del render y guía rápida
+   ===================================================================== */
+const isNarrow=()=>window.matchMedia('(max-width:640px),(max-width:820px) and (orientation:portrait)').matches;
+function openMenu(){document.body.classList.add('menu-open');el('menuBtn').setAttribute('aria-expanded','true');}
+function closeMenu(){document.body.classList.remove('menu-open');el('menuBtn').setAttribute('aria-expanded','false');}
+el('menuBtn').addEventListener('click',()=>document.body.classList.contains('menu-open')?closeMenu():openMenu());
+el('scrim').addEventListener('click',closeMenu);
+window.addEventListener('resize',()=>{if(!isNarrow())closeMenu();});
+function panelGo(sel,click){
+  setTimeout(()=>{const e=document.querySelector(sel);if(!e)return;
+    if(click)e.click();else{e.scrollIntoView({behavior:'smooth',block:'start'});if(/^(input|select|button)$/i.test(e.tagName))try{e.focus({preventScroll:true});}catch(_){}}},80);
+}
+const SUBMENU={
+  lesson:[['📅 Plan de hoy',()=>panelGo('#planBox')],['📖 Texto de la lección',()=>panelGo('#lessonBody')],['👋 Ver en la mano 3D',()=>panelGo('#bDemo',true)],['📚 Lecciones del nivel',()=>panelGo('#lsnList')],['⚙ Opciones',()=>panelGo('#optBox')]],
+  practice:[['▶ Empezar a practicar',()=>panelGo('#bStart',true)],['↩ Volver a la lección',()=>setTab('lesson')]],
+  hand:[['🖐 Acordes',()=>setHandMode('chord')],['🎼 Notas una a una',()=>setHandMode('seq')]],
+  rhythm:[['🥁 Género y patrón',()=>panelGo('#rtGenre')],['⏱ Tempo y acorde',()=>panelGo('#rtBpm')],['🔊 Escuchar',()=>panelGo('#rtPlay')]]
+};
+(function buildMenu(){
+  document.querySelectorAll('#tabs>button').forEach(b=>{
+    const t=b.dataset.t,sub=document.createElement('div');sub.className='sub';sub.dataset.sub=t;sub.id='sub-'+t;sub.setAttribute('role','group');sub.setAttribute('aria-label','Categorías de '+b.textContent);
+    (SUBMENU[t]||[]).forEach(([label,fn])=>{const x=document.createElement('button');x.textContent=label;x.addEventListener('click',()=>{if(UI.tab!==t)setTab(t);fn();closeMenu();});sub.appendChild(x);});
+    b.after(sub);b.setAttribute('aria-controls',sub.id);
+    b.addEventListener('click',()=>{if(!isNarrow())return;
+      document.querySelectorAll('#tabs .sub').forEach(x=>x.classList.toggle('open',x===sub));
+      document.querySelectorAll('#tabs>button').forEach(x=>x.classList.toggle('open',x===b));});
+  });
+  const t0=document.querySelector('#tabs>button[data-t="'+UI.tab+'"]');if(t0){t0.classList.add('open');document.getElementById('sub-'+UI.tab).classList.add('open');}
+})();
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('menu-open'))closeMenu();});
+
+/* Deslizador del render: mueve el centro de la cámara a lo largo del mástil */
+const PAN={min:-80,get max(){return CFG.neckLen+60;}};
+const panBar=el('panBar'),panThumb=el('panThumb');
+function panSync(){
+  if(!panBar||panBar.offsetParent===null&&getComputedStyle(panBar).display==='none')return;
+  const W=panBar.clientWidth||1,vis=2*camHalfH()*((view.clientWidth||1)/(view.clientHeight||1)),span=PAN.max-PAN.min;
+  const tw=clamp(W*Math.min(1,vis/span),34,W),p=clamp((CAM.target.x-PAN.min)/span,0,1);
+  panThumb.style.width=tw+'px';panThumb.style.left=(p*(W-tw))+'px';
+  panBar.setAttribute('aria-valuenow',String(Math.round(p*100)));
+}
+function panSet(p){CAM.target.x=PAN.min+clamp(p,0,1)*(PAN.max-PAN.min);CAM.manual=true;updateCamera();invalidate();}
+(function(){
+  let dragging=false;
+  const frac=e=>{const r=panBar.getBoundingClientRect(),tw=panThumb.offsetWidth;return clamp((e.clientX-r.left-tw/2)/Math.max(1,r.width-tw),0,1);};
+  panBar.addEventListener('pointerdown',e=>{dragging=true;panBar.classList.add('drag');try{panBar.setPointerCapture(e.pointerId);}catch(_){}panSet(frac(e));e.preventDefault();e.stopPropagation();});
+  panBar.addEventListener('pointermove',e=>{if(dragging)panSet(frac(e));});
+  const end=()=>{dragging=false;panBar.classList.remove('drag');};
+  panBar.addEventListener('pointerup',end);panBar.addEventListener('pointercancel',end);
+  panBar.addEventListener('keydown',e=>{const k=e.key,d=(PAN.max-PAN.min)/20,p=(CAM.target.x-PAN.min)/(PAN.max-PAN.min);
+    if(k==='ArrowRight'||k==='ArrowUp'){panSet(p+0.05);e.preventDefault();}else if(k==='ArrowLeft'||k==='ArrowDown'){panSet(p-0.05);e.preventDefault();}
+    else if(k==='Home'){panSet(0);e.preventDefault();}else if(k==='End'){panSet(1);e.preventDefault();}});
+  window.addEventListener('resize',panSync);
+})();
+
+/* Guía rápida: recorre las opciones con textos breves y se cierra al terminar */
+const TOUR=[
+  {d:'#levels',t:'Niveles',x:'Avanza del nivel 0 al 7. Cada uno se abre al dominar el anterior (o activa «Modo libre» en Opciones).'},
+  {d:'#langBtn',t:'Notación',x:'Cambia los nombres de las notas entre Do-Re-Mi y C-D-E.'},
+  {m:'#menuBtn',d:'#tabs',t:'Menú',x:'Aquí están Lección, Práctica, Mano 3D y Ritmo. Cada una tiene sus categorías.'},
+  {tab:'lesson',m:'#tabs>button[data-t=lesson]',d:'#tabs>button[data-t=lesson]',menu:1,t:'Lección',x:'Teoría corta con ejemplos y el plan de hoy. Toca el diapasón para ver y oír cada nota.'},
+  {tab:'lesson',m:'#tabs>button[data-t=practice]',d:'#tabs>button[data-t=practice]',menu:1,t:'Práctica',x:'Preguntas rápidas: notas, acordes, grados, progresiones y oído. Dominas la lección con ≥ 90 % de aciertos.'},
+  {tab:'lesson',m:'#tabs>button[data-t=hand]',d:'#tabs>button[data-t=hand]',menu:1,t:'Mano 3D',x:'Ve cómo se coloca la mano para cada acorde o secuencia de notas.'},
+  {tab:'lesson',m:'#tabs>button[data-t=rhythm]',d:'#tabs>button[data-t=rhythm]',menu:1,t:'Ritmo',x:'Patrones de rasgueo por género, con metrónomo y acorde para escuchar.'},
+  {tab:'lesson',d:'#fbHost',t:'Diapasón',x:'La cuerda 1 está arriba y la 6 abajo. Toca una casilla para ver y oír la nota.'},
+  {tab:'hand',d:'#view',t:'Render de la mano',x:'Arrastra para girar la vista. Rueda del ratón o pellizco para acercar.'},
+  {tab:'hand',d:'#viewbar',t:'Vistas',x:'Frontal, trasera, lateral o 3/4. «Solo notas» oculta la mano y deja las notas en el mástil.'},
+  {tab:'hand',d:'#zoomBar',t:'Zoom',x:'＋ acerca, － aleja y ⟲ restablece la vista.'},
+  {tab:'hand',d:'#panBar',t:'Desplazar',x:'Desliza esta barra para recorrer el mástil de izquierda a derecha.'},
+  {tab:'hand',m:'#sub-hand',d:'#handMode',menu:1,expand:'hand',t:'Acordes y notas',x:'«Acordes» muestra cada acorde. «Notas una a una» toca escalas y arpegios con la mano.'},
+  {tab:'hand',d:'#bPlay',t:'Reproducir',x:'La mano pasa sola de un acorde al siguiente. Al cambiar de opción, el sonido se detiene.'},
+  {tab:'lesson',d:'#optBox',t:'Opciones',x:'Sonido, modo libre y reinicio del progreso.'},
+  {t:'¡Listo!',x:'Puedes repetir esta guía cuando quieras con el botón «?».'}
+];
+const TS={i:-1,tab:null,open:false};
+function tourTarget(st){const q=isNarrow()&&st.m?st.m:st.d;return q?document.querySelector(q):null;}
+function tourShow(i){
+  const st=TOUR[i];if(!st)return tourClose();
+  if(st.tab&&UI.tab!==st.tab)setTab(st.tab);
+  if(st.tab==='hand'&&!NO_GL){setHandMode('chord',true);}
+  const narrow=isNarrow();
+  if(narrow&&(st.menu||st.m&&st.m.startsWith('#tabs')||st.m&&st.m.startsWith('#sub'))){openMenu();if(st.expand){document.querySelectorAll('#tabs .sub').forEach(x=>x.classList.toggle('open',x.dataset.sub===st.expand));}}
+  else closeMenu();
+  setTimeout(()=>{
+    let tg=tourTarget(st);
+    if(st.d||st.m){if(!tg||tg.getClientRects().length===0){return tourShow(i+(TS.dir||1));}}
+    if(tg&&!narrow||tg&&!document.body.classList.contains('menu-open'))tg.scrollIntoView({block:'center',inline:'nearest'});
+    const spot=el('tourSpot'),card=el('tourCard');
+    el('tourT').textContent=st.t;el('tourP').textContent=st.x;el('tourC').textContent=(i+1)+' / '+TOUR.length;
+    el('tourPrev').hidden=i===0;el('tourNext').textContent=i===TOUR.length-1?'Terminar':'Siguiente';
+    TS.i=i;
+    setTimeout(()=>{
+      const pad=6;let r=tg?tg.getBoundingClientRect():null;
+      if(r){spot.style.display='block';spot.style.left=(r.left-pad)+'px';spot.style.top=(r.top-pad)+'px';spot.style.width=(r.width+2*pad)+'px';spot.style.height=(r.height+2*pad)+'px';}
+      else{spot.style.display='block';spot.style.left='50%';spot.style.top='45%';spot.style.width='0px';spot.style.height='0px';}
+      const cw=card.offsetWidth,ch=card.offsetHeight,W=innerWidth,H=innerHeight;let top,left;
+      if(!r){top=(H-ch)/2;left=(W-cw)/2;}
+      else{left=clamp(r.left,12,W-cw-12);
+        if(r.bottom+ch+18<H)top=r.bottom+14;else if(r.top-ch-18>0)top=r.top-ch-14;else{top=H-ch-14;left=clamp(W-cw-12,12,W-cw-12);}
+        if(r.left>W*0.55&&r.width<W*0.5)left=clamp(r.right-cw,12,W-cw-12);}
+      card.style.left=left+'px';card.style.top=Math.max(8,top)+'px';
+      el('tourNext').focus({preventScroll:true});
+    },narrow&&st.menu?300:60);
+  },st.tab&&UI.tab===st.tab?40:60);
+}
+function tourOpen(){
+  if(TS.open)return;TS.open=true;TS.tab=UI.tab;TS.dir=1;el('tourLayer').classList.add('on');
+  tourShow(0);
+}
+function tourClose(){
+  if(!TS.open)return;TS.open=false;el('tourLayer').classList.remove('on');closeMenu();
+  if(TS.tab&&UI.tab!==TS.tab)setTab(TS.tab);
+  try{el('tourBtn').focus({preventScroll:true});}catch(_){}
+}
+el('tourBtn').addEventListener('click',tourOpen);
+el('tourNext').addEventListener('click',()=>{TS.dir=1;if(TS.i>=TOUR.length-1)tourClose();else tourShow(TS.i+1);});
+el('tourPrev').addEventListener('click',()=>{TS.dir=-1;if(TS.i>0)tourShow(TS.i-1);});
+el('tourSkip').addEventListener('click',tourClose);
+document.addEventListener('keydown',e=>{if(!TS.open)return;if(e.key==='Escape'){tourClose();e.preventDefault();}else if(e.key==='ArrowRight'){el('tourNext').click();e.preventDefault();}else if(e.key==='ArrowLeft'){el('tourPrev').click();e.preventDefault();}});
+window.addEventListener('resize',()=>{if(TS.open)tourShow(TS.i);});
+
 renderAll();setTab('lesson');
 
 /* Arranque: valida digitaciones, resuelve las 6 posturas y muestra la primera */
