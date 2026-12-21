@@ -637,6 +637,65 @@ function makeEvaluator(spec,sk){
     return r;
   };
 }
+
+/* Transiciones nota → nota: la interpolación lineal de ángulos puede hacer que el pulgar o el meñique atraviesen el mástil
+   a mitad de camino. Se muestrean NS poses intermedias y, donde hay penetración, se corrigen con el propio solucionador
+   (solo colisiones + cercanía a la pose interpolada). Devuelve NS+2 poses clave (A, intermedias, B) o null si no hace falta. */
+const TR_NS=9;
+function pathAt(kf,m){
+  // kf: [{m,x}] ordenado por m; interpolación lineal por tramos
+  m=Math.min(Math.max(m,0),1);let k=0;
+  while(k<kf.length-2&&m>kf[k+1].m)k++;
+  const A=kf[k],B=kf[k+1],f=(m-A.m)/Math.max(1e-9,B.m-A.m);
+  return A.x.map((a,j)=>a+(B.x[j]-a)*f);
+}
+function repairTransition(specA,specB,xa,xb,LO,HI,thr){
+  thr=thr||2.0;
+  const sk=new Skeleton(),evA=makeEvaluator(specA,sk);
+  const zero=new Array(NP).fill(0);
+  const mixSpec=(m)=>{
+    const th={x:specA.thumb.x+(specB.thumb.x-specA.thumb.x)*m,y:0,z:specA.thumb.z};
+    const el=(specA.elbow&&specB.elbow)?{x:specA.elbow.x+(specB.elbow.x-specA.elbow.x)*m,y:specA.elbow.y+(specB.elbow.y-specA.elbow.y)*m,z:specA.elbow.z+(specB.elbow.z-specA.elbow.z)*m}:specA.elbow;
+    return {contacts:[],noFree:true,noKnuckle:specA.noKnuckle,noElbow:specA.noElbow,thumb:th,elbow:el,follow:null,neutral:specA.neutral,regW:zero,z0:specA.z0};
+  };
+  const PW=new Array(NP).fill(1.5);for(let j=0;j<8;j++)PW[j]=6;for(let j=24;j<29;j++)PW[j]=1;PW[29]=PW[30]=2;
+  const kf=[{m:0,x:xa.slice()},{m:1,x:xb.slice()}];
+  const penAt=(m)=>{const d=makeDet();evA(pathAt(kf,m),d);return d;};
+  const fixAt=(m)=>{
+    const x0=pathAt(kf,m),det=makeDet();evA(x0,det);
+    if(det.maxPen<=thr)return false;
+    const ev2=makeEvaluator(mixSpec(m),sk);
+    const free=new Set(),names=det.cols.filter(c=>c.pen>0.5*thr).map(c=>c.name);
+    const addF=f=>{for(let q=0;q<4;q++)free.add(8+4*f+q);};
+    for(const nm of names){
+      if(nm.startsWith('Pulgar'))for(let q=24;q<29;q++)free.add(q);
+      FN.forEach((fn_,f)=>{if(nm.includes(fn_))addF(f);});
+    }
+    if(free.has(16)||free.has(20)){free.add(29);free.add(30);}
+    // etapa 1: solo el miembro que choca; etapa 2: + muñeca y arco; etapa 3: toda la mano
+    const stages=[free,new Set([...free,0,1,2,3,4,5,6,7,29,30]),null];
+    let best=x0,bestPen=det.maxPen;
+    for(const fs of stages){
+      const pw=PW.map((w,q)=>fs===null?(q<8?25:q>=24&&q<29?0.8:1.2):(fs.has(q)?(q>=24&&q<29?0.8:q<8?8:1.2):300));
+      const fn=(y)=>{const r=ev2(y);for(let q=0;q<NP;q++)r.push(pw[q]*(y[q]-x0[q]));return r;};
+      const y=solveLM(x0,fn,LO,HI,30).x,d2=makeDet();evA(y,d2);
+      if(d2.maxPen<bestPen){best=y;bestPen=d2.maxPen;}
+      if(bestPen<=1.2)break;
+    }
+    let k=0;while(k<kf.length-1&&kf[k].m<m)k++;
+    kf.splice(k,0,{m,x:best});return true;
+  };
+  let any=false;
+  for(let k=1;k<=TR_NS;k++)if(fixAt(k/(TR_NS+1)))any=true;
+  // refinamiento: se barre el camino y se inserta una pose clave donde aún haya penetración
+  for(let round=0;round<8&&any;round++){
+    let worst=-1,wm=0;
+    for(let m=0.02;m<1;m+=0.02){const d=penAt(m);if(d.maxPen>thr&&d.maxPen>worst){worst=d.maxPen;wm=m;}}
+    if(worst<0)break;
+    if(!fixAt(wm))break;
+  }
+  return any?kf:null;
+}
 function makeReport(det){
   const maxC=det.contacts.reduce((m,c)=>c.hover?m:Math.max(m,c.err),0);
   const maxH=det.contacts.reduce((m,c)=>c.hover?Math.max(m,c.err):m,0);
@@ -887,7 +946,7 @@ function stepKey(st){
 
 if(typeof module!=='undefined'&&module.exports)module.exports={
   CFG,Fb,HAND,BOUNDS,Skeleton,NP,STRINGS,FN,HOVER,solveStep,solveStepNear,
-  buildSpec,buildStepSpec,buildSequenceSteps,stepKey,makeEvaluator,makeDet,makeReport,solveLM,solveSpec,solveChord,startPoses
+  buildSpec,buildStepSpec,buildSequenceSteps,stepKey,makeEvaluator,makeDet,makeReport,solveLM,solveSpec,solveChord,startPoses,repairTransition,pathAt
 };
 </script>
 <script type="text/plain" id="worker-src">/* worker.js · se concatena detrás de three.min.js y solver.js dentro de un Web Worker.
@@ -4234,7 +4293,23 @@ function validateChord(ch){return Theory.validateFingering(ch,{maxFret:CFG.frets
    7. GEOMETRÍA VISUAL (malla orgánica por secciones + segmentos cónicos
       con esferas articulares solapadas; NO es skinning)
    ===================================================================== */
+function smoothSections(sec,sub){
+  // Catmull-Rom entre secciones: elimina los pliegues/anillos visibles entre tramos largos
+  const K=['y','hw','ht','cz','cx','n'],g=(o,k)=>o[k]===undefined?(k==='n'?2.4:0):o[k],out=[];
+  for(let i=0;i<sec.length-1;i++){
+    const p0=sec[Math.max(0,i-1)],p1=sec[i],p2=sec[i+1],p3=sec[Math.min(sec.length-1,i+2)];
+    for(let j=0;j<sub;j++){
+      const t=j/sub,t2=t*t,t3=t2*t,o={};
+      K.forEach(k=>{const a0=g(p0,k),a1=g(p1,k),a2=g(p2,k),a3=g(p3,k);
+        o[k]=0.5*((2*a1)+(-a0+a2)*t+(2*a0-5*a1+4*a2-a3)*t2+(-a0+3*a1-3*a2+a3)*t3);});
+      out.push(o);
+    }
+  }
+  const l=sec[sec.length-1],o={};K.forEach(k=>o[k]=g(l,k));out.push(o);
+  return out;
+}
 function loft(sections,nRing){
+  sections=smoothSections(sections,4);
   const pos=[],idx=[],S=sections.length;
   for(let i=0;i<S;i++){
     const s=sections[i],e=2/(s.n||2.4);
@@ -4259,8 +4334,14 @@ function loft(sections,nRing){
   g.setIndex(idx);g.computeVertexNormals();
   return g;
 }
-const SKIN=new THREE.MeshStandardMaterial({color:0xd9a584,roughness:0.62,metalness:0,side:THREE.DoubleSide});
+const SKIN=new THREE.MeshStandardMaterial({color:0xd9a584,roughness:0.78,metalness:0,side:THREE.DoubleSide});
 const NAIL=new THREE.MeshStandardMaterial({color:0xf2cfc4,roughness:0.35});
+/* Antebrazo: se desvanece hacia el codo (ya no termina en una «bola» visible detrás del mástil) */
+const FOREARM=SKIN.clone();FOREARM.transparent=true;
+FOREARM.onBeforeCompile=sh=>{
+  sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying float vFaY;').replace('#include <begin_vertex>','#include <begin_vertex>\nvFaY=position.y;');
+  sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying float vFaY;').replace('#include <dithering_fragment>','#include <dithering_fragment>\ngl_FragColor.a*=1.0-smoothstep(30.0,120.0,-vFaY);');
+};
 function addJoint(node,r){const m=new THREE.Mesh(new THREE.SphereGeometry(r,20,14),SKIN);m.scale.z=0.92;node.add(m);}
 function addSeg(node,r0,r1,len){
   const g=new THREE.CylinderGeometry(r1,r0,len,20,1);g.translate(0,len/2,0);
@@ -4277,19 +4358,19 @@ function ellipsoid(sx,sy,sz,px,py,pz,rz){
 function attachMeshes(sk){
   // palma: más gruesa y con el ancho de la línea de nudillos (de −34 a +36 mm); antes era un disco demasiado plano y ancho
   sk.palm.add(new THREE.Mesh(loft([
-    {y:-2,hw:28,ht:15,cz:0,n:2.1},{y:15,hw:34,ht:17,cz:1.5,n:2.15},{y:40,hw:38,ht:16.5,cz:2,cx:1,n:2.2},
+    {y:-13,hw:15,ht:8,cz:0,n:2},{y:-6,hw:24,ht:12.5,cz:0,n:2.05},{y:-2,hw:28,ht:15,cz:0,n:2.1},{y:15,hw:34,ht:17,cz:1.5,n:2.15},{y:40,hw:38,ht:16.5,cz:2,cx:1,n:2.2},
     {y:65,hw:38,ht:15,cz:2.2,cx:1.5,n:2.25},{y:86,hw:36.5,ht:12.5,cz:2,cx:2,n:2.3}],24),SKIN));
   // membrana interdigital: 3 rellenos que SIGUEN a las falanges proximales de cada par de dedos (ver updateWebs),
   // así la palma no se deforma ni deja huecos cuando los dedos se abren, se cierran o se flexionan
   sk.webs=[0,1,2].map(i=>{const m=ellipsoid(1,1,1,0,0,0,0);m.userData.pair=i;sk.palm.add(m);return m;});
-  sk.palm.add(ellipsoid(16,23,7.5,23,22,5,-0.55));   // eminencia tenar
+  sk.palm.add(ellipsoid(15,22,6,23,22,3.5,-0.55));   // eminencia tenar (más baja: se funde con la palma)
   // metacarpianos del anular y del meñique: giran con el arco palmar y rellenan la unión con la palma
   sk.arch[0].add(ellipsoid(9.5,43,8.2,-1.5,42,0.5,0));
   sk.arch[1].add(ellipsoid(8.6,38,7.6,-6,36,2,0));
   sk.arch[1].add(ellipsoid(8,19,5.6,-13,30,1.5,0.1)); // eminencia hipotenar: más pequeña y metida en la palma (antes asomaba como un disco)
-  sk.palm.add(ellipsoid(29,12,16.5,0,0,0,0));      // muñeca
+  sk.palm.add(ellipsoid(24,9,12.5,0,-1,0,0));      // muñeca
   sk.forearm.add(new THREE.Mesh(loft([
-    {y:-255,hw:40,ht:32,n:2.2},{y:-215,hw:42,ht:33,n:2.2},{y:-170,hw:39,ht:30,n:2.2},{y:-100,hw:36,ht:27,n:2.2},{y:-45,hw:33,ht:22,n:2.3},{y:0,hw:30,ht:17,n:2.3}],22),SKIN));
+    {y:-255,hw:40,ht:32,n:2.2},{y:-215,hw:42,ht:33,n:2.2},{y:-170,hw:39,ht:30,n:2.2},{y:-100,hw:36,ht:27,n:2.2},{y:-45,hw:32,ht:20,n:2.3},{y:-14,hw:28,ht:15,n:2.3},{y:0,hw:25,ht:12.5,n:2.3},{y:9,hw:19,ht:9.5,n:2.2},{y:15,hw:9,ht:4.5,n:2}],22),FOREARM));
   sk.fingers.forEach(F=>{
     const d=F.def,R=d.R,L=d.L;
     addJoint(F.mcp,R[0]);addSeg(F.mcp,R[0],R[1],L[0]);
@@ -5128,6 +5209,7 @@ function seqPrepare(){
     if(gen!==SEQ.gen)return;
     SEQ.notes=notes;SEQ.steps=steps;SEQ.plan=plan;
     SEQ.sols=steps.map(st=>Cache.get(specKey(uniq.get(stepKey(st)))).sol);
+    SEQ.paths=new Array(steps.length).fill(null);seqRepairPaths(gen,steps,uniq);
     SEQ.ready=true;SEQ.t=0;SEQ.cur=0;SEQ.title=seqTitle();
     seqEnter();
     SEQ.intro={from:state.x.slice(),t:0};
@@ -5151,6 +5233,25 @@ function seqPrepare(){
     if(gen===SEQ.gen)seqSetMsg('Calculando '+(m.progress+1)+'/'+todo.length+'…');
   }).then(finish).catch(e=>{console.error(e);seqSetMsg('<span class="bad">Error: '+e.message+'</span>');el('bSeqPrep').disabled=false;el('bSeqGo').disabled=false;});
 }
+/* Poses intermedias sin colisión entre nota y nota (el pulgar y el meñique ya no atraviesan el mástil al moverse).
+   Se calculan en segundo plano, una transición por turno; mientras tanto se interpola linealmente. */
+const PathCache=new Map();
+function seqRepairPaths(gen,steps,uniq){
+  const n=steps.length;let i=0;
+  const job=()=>{
+    if(gen!==SEQ.gen)return;
+    if(i>=n)return;
+    const a=steps[i],b=steps[(i+1)%n],k=stepKey(a)+'>'+stepKey(b);
+    let kf=PathCache.get(k);
+    if(kf===undefined){
+      try{kf=repairTransition(uniq.get(stepKey(a)),uniq.get(stepKey(b)),SEQ.sols[i].x,SEQ.sols[(i+1)%n].x,BOUNDS.lo,BOUNDS.hi);}catch(e){kf=null;}
+      PathCache.set(k,kf);
+    }
+    SEQ.paths[i]=kf;i++;
+    setTimeout(job,0);
+  };
+  setTimeout(job,0);
+}
 function stepSeq(dt){
   if(!SEQ.ready)return;
   if(SEQ.intro){
@@ -5168,7 +5269,9 @@ function stepSeq(dt){
   const m=ease((fr-(sh?0.1:0.4))/(sh?0.9:0.6)),A=SEQ.sols[i].x,B=SEQ.sols[nx].x;
   if(sh&&fr>0.05&&fr<0.95&&SEQ.shiftNow!==nx){SEQ.shiftNow=nx;el('overlay').textContent=SEQ.title+' · ↔ cambio de posición';}
   else if((!sh||fr<=0.05)&&SEQ.shiftNow!==null&&SEQ.shiftNow!==undefined){SEQ.shiftNow=null;el('overlay').textContent=SEQ.title;}
-  for(let j=0;j<NP;j++)state.x[j]=A[j]+(B[j]-A[j])*m;
+  const kfp=SEQ.paths&&SEQ.paths[i];
+  if(kfp){const xp=pathAt(kfp,m);for(let j=0;j<NP;j++)state.x[j]=xp[j];}
+  else for(let j=0;j<NP;j++)state.x[j]=A[j]+(B[j]-A[j])*m;
   state.pressure=1-m;
   const c=m>0.5?nx:i;if(c!==SEQ.cur)seqHighlight(c,true);
 }
